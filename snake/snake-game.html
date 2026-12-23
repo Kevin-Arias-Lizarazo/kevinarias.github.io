@@ -137,6 +137,26 @@
       margin-bottom: 25px;
     }
 
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    canvas:focus-visible {
+      outline: 3px solid #ffd700;
+      outline-offset: 2px;
+    }
+
     .score-item {
       background: linear-gradient(135deg, rgba(102, 126, 234, 0.3) 0%, rgba(118, 75, 162, 0.3) 100%);
       padding: 20px;
@@ -188,6 +208,15 @@
       background-clip: text;
       margin-top: 8px;
       text-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+    }
+
+    .score-label {
+      display: block;
+      font-size: 0.85em;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.85);
     }
 
     .canvas-wrapper {
@@ -323,14 +352,19 @@
     .mobile-controls {
       display: none;
       grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
+      gap: 12px;
       margin-top: 20px;
+      max-width: 320px;
+      margin-left: auto;
+      margin-right: auto;
     }
 
     .mobile-controls button {
       padding: 20px;
       font-size: 1.5em;
       aspect-ratio: 1;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .mobile-controls button.arrow-up {
@@ -427,6 +461,24 @@
 
     .setting-item input::placeholder {
       color: rgba(255, 255, 255, 0.5);
+    }
+
+    .game-hint {
+      margin-top: 15px;
+      text-align: center;
+      color: #9fb3c8;
+      font-size: 0.95em;
+      font-weight: 600;
+    }
+
+    .game-hint kbd {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.08);
+      font-family: inherit;
+      font-size: 0.9em;
     }
 
     .game-over {
@@ -604,6 +656,26 @@
       }
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      body,
+      .game-container::before,
+      h1,
+      .canvas-wrapper::before {
+        animation: none !important;
+      }
+
+      button,
+      .score-item {
+        transition: none !important;
+      }
+
+      .game-over,
+      .game-over-content,
+      .settings-panel.active {
+        animation: none !important;
+      }
+    }
+
     @media (max-width: 768px) {
       h1 {
         font-size: 2em;
@@ -664,20 +736,25 @@
       <h1>🐍 Snake Game</h1>
     </div>
 
+    <p id="gameStatus" class="visually-hidden" role="status" aria-live="polite"></p>
+
     <div class="score-board">
       <div class="score-item">
-        Puntaje: <span id="score">0</span>
+        <span class="score-label">Puntaje</span> <span id="score">0</span>
       </div>
       <div class="score-item">
-        Longitud: <span id="length">1</span>
+        <span class="score-label">Longitud</span> <span id="length">1</span>
       </div>
       <div class="score-item">
-        Modo: <span id="mode-display">Clásico</span>
+        <span class="score-label">Récord</span> <span id="highscore">0</span>
+      </div>
+      <div class="score-item">
+        <span class="score-label">Modo</span> <span id="mode-display">Clásico</span>
       </div>
     </div>
 
     <div class="canvas-wrapper">
-      <canvas id="gameCanvas"></canvas>
+      <canvas id="gameCanvas" role="img" aria-label="Tablero de Snake. Puntaje 0, longitud 1." tabindex="0"></canvas>
     </div>
 
     <div class="compression-warning" id="compressionWarning">
@@ -690,27 +767,29 @@
 
     <div class="controls">
       <div class="button-group">
-        <button id="startBtn"><span>▶️ Iniciar</span></button>
-        <button id="pauseBtn"><span>⏸️ Pausar</span></button>
-        <button id="resetBtn"><span>🔄 Reiniciar</span></button>
+        <button id="startBtn" type="button"><span>▶️ Iniciar</span></button>
+        <button id="pauseBtn" type="button" aria-pressed="false"><span>⏸️ Pausar</span></button>
+        <button id="resetBtn" type="button"><span>🔄 Reiniciar</span></button>
       </div>
       <div class="button-group">
-        <button id="settingsBtn"><span>⚙️ Configuración</span></button>
+        <button id="settingsBtn" type="button" aria-expanded="false" aria-controls="settingsPanel"><span>⚙️ Configuración</span></button>
       </div>
     </div>
 
-    <div class="mobile-controls">
-      <button class="arrow-up" onclick="changeDirection('up')">▲</button>
-      <button class="arrow-left" onclick="changeDirection('left')">◄</button>
-      <button class="arrow-right" onclick="changeDirection('right')">►</button>
-      <button class="arrow-down" onclick="changeDirection('down')">▼</button>
+    <p class="game-hint">Flechas para mover · <kbd>Espacio</kbd> o <kbd>P</kbd> pausa · <kbd>Enter</kbd> iniciar</p>
+
+    <div class="mobile-controls" role="group" aria-label="Controles táctiles de dirección">
+      <button class="arrow-up" type="button" aria-label="Mover arriba" onclick="changeDirection('up')">▲</button>
+      <button class="arrow-left" type="button" aria-label="Mover a la izquierda" onclick="changeDirection('left')">◄</button>
+      <button class="arrow-right" type="button" aria-label="Mover a la derecha" onclick="changeDirection('right')">►</button>
+      <button class="arrow-down" type="button" aria-label="Mover abajo" onclick="changeDirection('down')">▼</button>
     </div>
 
-    <div class="settings-panel" id="settingsPanel">
+    <div class="settings-panel" id="settingsPanel" role="region" aria-label="Configuración del juego">
       <h3>⚙️ Configuración</h3>
 
       <div class="setting-item">
-        <label>Modo de Juego:</label>
+        <label for="gameMode">Modo de Juego:</label>
         <select id="gameMode">
           <option value="classic">Clásico</option>
           <option value="walls">Muros</option>
@@ -720,7 +799,7 @@
       </div>
 
       <div class="setting-item">
-        <label>Velocidad:</label>
+        <label for="gameSpeed">Velocidad:</label>
         <select id="gameSpeed">
           <option value="slow">Lenta</option>
           <option value="medium" selected>Media</option>
@@ -730,29 +809,29 @@
       </div>
 
       <div class="setting-item">
-        <label>Audio de Fondo - Subir archivo:</label>
+        <label for="audioFile">Audio de Fondo - Subir archivo:</label>
         <input type="file" id="audioFile" accept="audio/*">
       </div>
 
       <div class="setting-item">
-        <label>Audio de Fondo - URL:</label>
+        <label for="audioUrl">Audio de Fondo - URL:</label>
         <input type="url" id="audioUrl" placeholder="https://ejemplo.com/audio.mp3">
       </div>
 
       <div class="setting-item">
-        <button onclick="applyAudio()"><span>🔊 Aplicar Audio</span></button>
-        <button onclick="stopAudio()"><span>🔇 Detener Audio</span></button>
-        <button onclick="toggleSettings()"><span>Cerrar</span></button>
+        <button type="button" onclick="applyAudio()"><span>🔊 Aplicar Audio</span></button>
+        <button type="button" onclick="stopAudio()"><span>🔇 Detener Audio</span></button>
+        <button type="button" onclick="toggleSettings()"><span>Cerrar</span></button>
       </div>
     </div>
   </div>
 
-  <div class="game-over" id="gameOver">
+  <div class="game-over" id="gameOver" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
     <div class="game-over-content">
-      <h2>Game Over</h2>
+      <h2 id="gameOverTitle">Game Over</h2>
       <p>Puntaje Final: <span id="finalScore">0</span></p>
       <p>Longitud Final: <span id="finalLength">0</span></p>
-      <button onclick="resetGame(); startGame();"><span>🔄 Jugar de Nuevo</span></button>
+      <button type="button" id="playAgainBtn" onclick="resetGame(); startGame();"><span>🔄 Jugar de Nuevo</span></button>
     </div>
   </div>
 
@@ -773,6 +852,7 @@
     let nextDirection = { x: 1, y: 0 };
     let food = { x: 15, y: 15 };
     let score = 0;
+    let highscore = 0;
     let gameRunning = false;
     let gamePaused = false;
     let gameMode = 'classic';
@@ -804,11 +884,49 @@
     document.getElementById('gameMode').addEventListener('change', (e) => {
       gameMode = e.target.value;
       updateModeDisplay();
+      loadHighscore();
+      const names = { classic: 'Clásico', walls: 'Muros', enemy: 'Enemigo', compression: 'Compresión' };
+      announce('Modo cambiado a ' + (names[gameMode] || gameMode) + '. Récord: ' + highscore + '.');
     });
     document.getElementById('gameSpeed').addEventListener('change', (e) => {
       const speeds = { slow: 150, medium: 100, fast: 70, extreme: 40 };
       gameSpeed = speeds[e.target.value];
     });
+
+    // Récord persistente por modo de juego (si el almacenamiento está disponible)
+    const highscoreKey = (mode) => 'snake-highscore-' + mode;
+    function loadHighscore () {
+      try {
+        highscore = Number(localStorage.getItem(highscoreKey(gameMode))) || 0;
+      } catch (e) {
+        highscore = 0;
+      }
+      document.getElementById('highscore').textContent = highscore;
+    }
+
+    function saveHighscore () {
+      if (score > highscore) {
+        highscore = score;
+        document.getElementById('highscore').textContent = highscore;
+        try {
+          localStorage.setItem(highscoreKey(gameMode), String(highscore));
+        } catch (e) { /* almacenamiento no disponible: se pierde al recargar */ }
+      }
+    }
+
+    // Avisos para lectores de pantalla y etiqueta accesible del tablero
+    let statusTimeout = null;
+    function announce (msg) {
+      const status = document.getElementById('gameStatus');
+      status.textContent = msg;
+      clearTimeout(statusTimeout);
+      statusTimeout = setTimeout(() => { status.textContent = ''; }, 4000);
+    }
+
+    function updateCanvasLabel () {
+      canvas.setAttribute('aria-label',
+        'Tablero de Snake. Puntaje ' + score + ', longitud ' + snake.length + '.');
+    }
 
     function updateModeDisplay () {
       const modeNames = {
@@ -822,7 +940,10 @@
 
     function toggleSettings () {
       const panel = document.getElementById('settingsPanel');
-      panel.classList.toggle('active');
+      const btn = document.getElementById('settingsBtn');
+      const open = panel.classList.toggle('active');
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) announce('Panel de configuración abierto');
     }
 
     function applyAudio () {
@@ -873,6 +994,18 @@
     }
 
     function handleKeyPress (e) {
+      // Atajos globales: iniciar/reiniciar con Enter, pausar con Espacio o P
+      if (e.key === 'Enter' && !gameRunning) {
+        startGame();
+        e.preventDefault();
+        return;
+      }
+      if ((e.key === ' ' || e.key.toLowerCase() === 'p') && gameRunning) {
+        togglePause();
+        e.preventDefault();
+        return;
+      }
+
       const keyDirs = {
         'ArrowUp': { x: 0, y: -1 },
         'ArrowDown': { x: 0, y: 1 },
@@ -891,14 +1024,20 @@
       gameRunning = true;
       gamePaused = false;
       document.getElementById('pauseBtn').innerHTML = '<span>⏸️ Pausar</span>';
+      document.getElementById('pauseBtn').setAttribute('aria-pressed', 'false');
       resetGameState();
+      announce('Juego iniciado en modo ' + gameMode + '. Usá las flechas para mover la serpiente.');
+      updateCanvasLabel();
       gameLoop();
     }
 
     function togglePause () {
       if (!gameRunning) return;
       gamePaused = !gamePaused;
-      document.getElementById('pauseBtn').innerHTML = gamePaused ? '<span>▶️ Continuar</span>' : '<span>⏸️ Pausar</span>';
+      const pauseBtn = document.getElementById('pauseBtn');
+      pauseBtn.innerHTML = gamePaused ? '<span>▶️ Continuar</span>' : '<span>⏸️ Pausar</span>';
+      pauseBtn.setAttribute('aria-pressed', String(gamePaused));
+      announce(gamePaused ? 'Juego en pausa' : 'Juego reanudado');
       if (!gamePaused) {
         gameLoop();
       }
@@ -908,8 +1047,10 @@
       gameRunning = false;
       gamePaused = false;
       document.getElementById('pauseBtn').innerHTML = '<span>⏸️ Pausar</span>';
+      document.getElementById('pauseBtn').setAttribute('aria-pressed', 'false');
       resetGameState();
       document.getElementById('gameOver').classList.remove('active');
+      updateCanvasLabel();
       draw();
     }
 
@@ -931,6 +1072,7 @@
       upcomingEnemyTimer = 0;
       spawnFood();
       updateScore();
+      loadHighscore();
       document.getElementById('compressionWarning').classList.remove('active');
       document.getElementById('enemyWarning').classList.remove('active');
     }
@@ -1151,7 +1293,9 @@
       // Verificar si comió la comida
       if (head.x === food.x && head.y === food.y) {
         score += 10;
+        saveHighscore();
         updateScore();
+        updateCanvasLabel();
         spawnFood();
       } else {
         snake.pop();
@@ -1160,7 +1304,9 @@
       // Verificar si comió el enemigo
       if (enemy && enemyActive && head.x === enemy.x && head.y === enemy.y) {
         score += 50;
+        saveHighscore();
         updateScore();
+        updateCanvasLabel();
         enemy = null;
         enemyActive = false;
         enemyTimer = 0;
@@ -1221,19 +1367,26 @@
 
     function gameOver () {
       gameRunning = false;
+      saveHighscore();
       document.getElementById('finalScore').textContent = score;
       document.getElementById('finalLength').textContent = snake.length;
       document.getElementById('compressionWarning').classList.remove('active');
       document.getElementById('enemyWarning').classList.remove('active');
       document.getElementById('gameOver').classList.add('active');
+      announce('Fin del juego. Puntaje final ' + score + '. Record ' + highscore + '.');
+      updateCanvasLabel();
+      // El foco va al botón "Jugar de Nuevo" para seguir jugando solo con teclado
+      lastFocus = document.activeElement;
+      document.getElementById('playAgainBtn').focus();
       stopAudio();
     }
+
+    let lastFocus = null;
 
     function updateScore () {
       document.getElementById('score').textContent = score;
       document.getElementById('length').textContent = snake.length;
     }
-
     function draw () {
       // Limpiar canvas con gradiente
       const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
@@ -1568,6 +1721,7 @@
     // Inicializar
     draw();
     updateModeDisplay();
+    loadHighscore();
   </script>
 </body>
 
