@@ -1,0 +1,12 @@
+<!doctype html><title>demo</title><body><script type=module>
+// contact sheet: the headless bot plays and frames are stored. ?name=x&shots=hero[_hero2]:level:frames[:bossState[:framesIntoState]],...
+import {makeBot} from '../test/bot.js'; import {Game} from '../src/sim/game.js'; import {Renderer} from '../src/gfx/render.js'; import {bossPhase} from '../src/sim/bosses.js';
+const q=new URLSearchParams(location.search), L=q.get('shots').split(','), S=document.createElement('canvas'), cols=+(q.get('cols')||3), z=+(q.get('z')||1.5);
+S.width=cols*384*z; S.height=Math.ceil(L.length/cols)*216*z; const sx=S.getContext('2d'); sx.imageSmoothingEnabled=false; let err='';
+L.forEach((s,k)=>{ try{ const [hero,l,f,boss,d,ph]=s.split(':'),g=new Game({heroes:hero.split('_'),level:l-1,lives:99}),bots=g.heroes.map(()=>makeBot()),c=document.createElement('canvas');c.width=384;c.height=216;
+ const r=new Renderer(c.getContext('2d')); if(boss){for(const h of g.heroes){h.x=g.arena.x0+80;h.y=g.arena.floor-30;h.hp=h.maxHp=9999}g.cam.x=g.arena.x0;g.phaseT=111}
+ let n=0;for(let i=0;i<+f;i++){g.update(bots.map((b,k)=>boss==='cine'||!boss?b(g,k):i%90<4?{right:true}:{}));
+  if(ph&&g.boss&&g.boss.phase<ph&&!g.boss.intro&&!g.boss.morph){g.boss.hp=g.boss.maxHp*(ph==2?.6:.3);bossPhase(g.boss,g)}
+  if(boss==='cine'){if(g.cine&&(!ph||g.cine.e.isBoss)&&g.cine.t>=d)break}else if(boss&&g.boss&&g.boss.s===boss&&++n>(d||40))break} r.draw(g,+f); sx.drawImage(c,(k%cols)*384*z,Math.floor(k/cols)*216*z,384*z,216*z);}catch(e){err+=s+' '+e.stack+'\n'} });
+const b=await new Promise(r=>S.toBlob(r)); await fetch('/shot?name='+q.get('name'),{method:'POST',body:b}); document.body.append(err||'saved'); document.title='ready';
+</script>

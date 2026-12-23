@@ -1,0 +1,413 @@
+// NEON FANG - match orchestration: levels, combat resolution, camera, lives, fatalities
+import { VIEW_W, VIEW_H, LEVEL_H, clamp, sign, overlap, cx, cy, makeRng } from './constants.js';
+import { World, hazardState } from './world.js';
+import { LEVELS } from './levels.js';
+import { HEROES, WEAPONS, makeHero, updateHero, hurtHero, HERO_H } from './hero.js';
+import { makeEnemy, updateEnemy, shieldUp } from './enemies.js';
+import { Tutorial } from './tutorial.js';
+import { makeBoss, updateBoss, bossPhase, bossHurt } from './bosses.js';
+
+export const DIFFICULTY = { facil: { dmg: 0.6, pace: 0.8 }, normal: { dmg: 1, pace: 1 }, dificil: { dmg: 1.5, pace: 1.4 } };
+
+export class Game {
+  // heroes: ids; level: start index; on(type,data): presentation events
+  constructor({ heroes = ['volt'], level = 0, difficulty = 'normal', seed = 1, on = () => {}, lives = 3, tutorial = false } = {}) {
+    this.on = on; this.guided = tutorial; this.rng = makeRng(seed);
+    this.dmgMul = DIFFICULTY[difficulty].dmg; this.bossPace = DIFFICULTY[difficulty].pace;
+    this.heroes = heroes.map((id, i) => makeHero(HEROES.find((h) => h.id === id), i + 1, 40 + i * 22, 100));
+    for (const h of this.heroes) h.lives = lives;
+    this.load(level);
+  }
+
+  load(i) {
+    this.levelIndex = i; this.level = LEVELS[i];
+    this.world = new World(this.level); this.arena = this.level.arena;
+    this.foes = []; this.shots = []; this.items = []; this.props = []; this.fxs = []; this.parts = []; this.pops = []; this.spikes = []; this.timers = [];
+    this.boss = null; this.cine = null; this.hitstop = 0; this.shakeT = 0; this.flashT = 0; this.bannerT = 0; this.goT = 0;
+    this.time = 0; this.levelFat = 0; this.phase = 'intro'; this.phaseT = 0; this.checkpoint = { ...this.level.spawn };
+    this.pending = [];
+    const hp = 1 + i * 0.07;
+    for (const e of this.level.ents) {
+      if (e.k === 'item') this.items.push({ kind: e.kind, x: e.x, y: e.y, vy: 0, t: 0, static: true });
+      else if (e.k === 'crate' || e.k === 'barrel') this.props.push({ k: e.k, x: e.x - 8, y: e.y - 16, w: 16, h: 16, hp: e.k === 'crate' ? 12 : 8, drop: e.drop });
+      else if (e.k === 'check') this.props.push({ k: 'check', x: e.x - 6, y: e.y - 34, w: 16, h: 34, on: false });
+      else if (e.k === 'tank') this.props.push({ k: 'tank', x: e.x - 13, y: e.y - 46, w: 26, h: 46 });
+      else if (e.k === 'window') this.props.push({ k: 'window', x: e.x - 13, y: e.y - 14, w: 26, h: 30, t: 0 });
+      else this.pending.push(e);
+    }
+    this.enemyScale = hp;
+    for (const h of this.heroes) {
+      if (h.lives <= 0) continue;
+      Object.assign(h, { out: false, x: 40 + (h.player - 1) * 22, y: this.level.spawn.y - HERO_H, h: HERO_H, vx: 0, vy: 0, face: 1, st: 'free', t: 0, inv: 90, hp: h.maxHp, ride: null, onGround: true, trail: [], dash: false, combo: 0, slam: false });
+      h.safe = { x: h.x, y: this.level.spawn.y };
+    }
+    this.cam = { x: 0, y: LEVEL_H - VIEW_H };
+    this.tut = this.guided && i === 0 ? new Tutorial(this) : null;
+    this.on('level', i);
+  }
+
+  // ------------------------------------------------------------ presentation hooks
+  sfx(n) { this.on('sfx', n); }
+  fx(o) { this.fxs.push({ t: 0, ...o }); }
+  shake(n) { this.shakeT = Math.max(this.shakeT, n); }
+  stop(n) { this.hitstop = Math.max(this.hitstop, n); }
+  flash(color, n) { this.flashC = color; this.flashT = n; }
+  banner(a, b) { this.bannerA = a; this.bannerB = b; this.bannerT = 130; }
+  popup(x, y, s, color, big = false) { this.pops.push({ x, y, s, color, big, t: 0 }); }
+  say(s, h, color) { this.popup(cx(h), h.y - 10, s, color, true); }
+  later(t, fn) { this.timers.push({ t, fn }); }
+  rand(a, b) { return a + this.rng() * (b - a); }
+  burst(x, y, color, n, v) { for (let i = 0; i < n; i++) { const a = this.rand(0, 6.283), s = this.rand(0.3, 1) * v; this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.5, g: 0.06, color, life: 14 + this.rand(0, 18), s: this.rng() < 0.3 ? 2 : 1 }); } }
+  dust(x, y, n) { for (let i = 0; i < n; i++) this.parts.push({ x: x + this.rand(-6, 6), y: y - 1, vx: this.rand(-1.4, 1.4), vy: this.rand(-1.1, 0), g: -0.01, color: 'dust', life: 10 + this.rand(0, 14), s: 2 }); }
+
+  // ------------------------------------------------------------ queries
+  living() { return this.heroes.filter((h) => !h.out); }
+  nearestHero(e) {
+    let best = null, bd = 1e9;
+    for (const h of this.heroes) { if (h.out || h.st === 'dead') continue; const d = Math.abs(cx(h) - cx(e)); if (d < bd) { bd = d; best = h; } }
+    return best;
+  }
+  nearestFoe(h, range) {
+    let best = null, bd = range;
+    for (const e of this.foes) { if (e.dead || e.ghost) continue; const d = Math.hypot(cx(e) - cx(h), cy(e) - cy(h)); if (d < bd) { bd = d; best = e; } }
+    return best;
+  }
+  addFoe(kind, x, y, o) { const e = makeEnemy(kind, x, y, this.enemyScale, o); this.foes.push(e); return e; }
+  score() { return this.heroes.reduce((a, h) => a + h.score, 0); }
+
+  // ------------------------------------------------------------ combat
+  shot(o) { this.shots.push({ grav: 0, homing: 0, t: 0, friendly: false, hit: new Set(), ...o }); }
+  ring(b, n, sp, a0, kind, dmg) { for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.2832; this.shot({ x: cx(b), y: cy(b), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, kind, dmg, r: 4, life: 200 }); } this.sfx('eshoot'); }
+  quake(b, dmg) { this.shake(12); this.sfx('boom'); this.dust(cx(b), b.y + b.h, 18); for (const s of [-1, 1]) this.shot({ x: cx(b) + s * b.w / 2, y: this.arena.floor - 9, vx: s * 3.1, vy: 0, kind: 'equake', dmg, r: 9, life: 80 }); }
+  spike(x, y, kind, warn) { this.spikes.push({ x: clamp(x, this.arena.x0 + 10, this.arena.x1 - 10), y, kind, t: 0, warn }); }
+  enemyMelee(e, box, dmg, heavy = false) {
+    for (const h of this.living()) if (overlap(box, h)) hurtHero(h, dmg, sign(cx(h) - cx(e)) || e.face, this, { heavy, src: e });
+  }
+
+  // hero attack volume against foes and props; returns number of new hits
+  strike(h, box, o) {
+    let n = 0;
+    for (const e of this.foes) if (!e.dead && !e.ghost && !h.hitSet.has(e) && (overlap(box, e) || this.segHit(e, box))) { h.hitSet.add(e); if (this.hitFoe(e, { ...o, dir: sign(cx(e) - cx(h)) || h.face }, h)) n++; }
+    for (const p of this.props) if (p.hp > 0 && !h.hitSet.has(p) && overlap(box, p)) { h.hitSet.add(p); this.hitProp(p, o.dmg, h); }
+    for (const s of this.shots) if (!s.friendly && s.hp && overlap(box, { x: s.x - 5, y: s.y - 5, w: 10, h: 10 })) { s.life = 0; this.explode(s.x, s.y, 0, 0, true); }
+    return n;
+  }
+  segHit(e, box) {
+    if (!e.isBoss) return false;
+    if (e.lash?.len > 20) return overlap(box, { x: e.face > 0 ? cx(e) : cx(e) - e.lash.len, y: e.y + 8, w: e.lash.len, h: 14 });
+    return false;
+  }
+
+  hitFoe(e, o, h) {
+    if (e.dead || e.ghost || e.intro > 0 || e.morph > 0 || this.cine) return false;
+    if (e.isBoss && e.dizzy > 0) { this.fx({ k: 'spark', x: cx(e), y: cy(e), color: '#ffffff', life: 8 }); return false; }
+    const x = clamp(cx(h ?? e) + (o.dir ?? 1) * 18, e.x, e.x + e.w), y = clamp(o.y ?? cy(h ?? e) - 2, e.y + 4, e.y + e.h - 4);
+    if (!e.isBoss && shieldUp(e) && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
+      e.guard -= o.heavy ? 30 : 6; e.vx = (o.dir ?? 1) * 1.2;
+      this.fx({ k: 'spark', x, y, color: '#7fe8ff', life: 8 });
+      if (e.guard <= 0) { this.sfx('break'); this.burst(cx(e), cy(e), '#7fe8ff', 14, 3); e.stun = 60; this.popup(cx(e), e.y, 'GUARDIA ROTA', '#7fe8ff'); } else this.sfx('block');
+      return true;
+    }
+    let dmg = Math.max(1, Math.round(o.dmg * (e.dizzy > 0 ? 1.5 : 1)));
+    // boss guard: attack from behind, break it with heavy hits, or use a special
+    if (e.isBoss && e.s === 'guard' && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
+      e.blocked = (e.blocked ?? 0) + (o.heavy ? 3 : 1); e.vx = (o.dir ?? 1) * 1.6; e.hp = Math.max(1, e.hp - Math.ceil(dmg * 0.12)); this.fx({ k: 'spark', x, y, color: '#ffffff', life: 8 });
+      if (e.blocked > 4) { this.sfx('break'); this.popup(cx(e), e.y, 'GUARDIA ROTA', '#ffe14d', true); e.next(); e.stun = 60; e.blocked = 0; } else this.sfx('block');
+      return true;
+    }
+    e.hp -= dmg; e.flash = 5;
+    this.fx({ k: 'hit', x, y, color: h?.def.color ?? '#ffffff', life: o.heavy ? 14 : 9, big: o.heavy });
+    this.burst(x, y, '#ffe9a0', o.heavy ? 9 : 4, o.heavy ? 3.4 : 2.2);
+    this.popup(cx(e) + this.rand(-5, 5), e.y - 2, (o.crit ? 'CRITICO ' : '') + dmg, o.crit ? '#ffe14d' : '#ffffff');
+    this.sfx(o.kind === 'melee' ? (o.heavy ? 'hit2' : 'hit') : 'ehit');
+    if (o.kind !== 'shot') { this.stop(o.heavy ? 6 : 3); if (o.heavy) this.shake(4); }
+    if (h) { h.combo++; h.comboT = 100; h.bestCombo = Math.max(h.bestCombo, h.combo); h.energy = Math.min(100, h.energy + (o.kind === 'special' ? 0 : o.kind === 'melee' ? 5 : 1.6)); h.score += 10 * Math.min(10, h.combo); }
+
+    if (e.isBoss) {
+      if (e.hp <= 0 && (e.def.phases ?? 1) === e.phase) { this.finishBoss(e); return true; }
+      if (e.hp <= 0) e.hp = 1;
+      bossHurt(e, o, dmg, this); bossPhase(e, this); return true;
+    }
+    if (!e.def.fixed) {
+      const k = e.def.heavy ? 0.25 : 1;
+      if (!e.def.heavy || (o.heavy && e.def.human)) { e.stun = Math.max(e.stun, o.heavy ? 26 : o.kind === 'melee' ? 17 : 6); }
+      e.vx = (o.dir ?? 1) * (o.kb ?? 0.8) * k;
+      if (o.up && !e.def.heavy) { e.vy = o.up; e.onGround = false; }
+    }
+    // a finisher leaves humanoids dizzy instead of dead: fatality window
+    if (e.def.human && e.dizzy <= 0 && !e.wasDizzy && o.heavy && o.kind === 'melee' && e.hp <= e.maxHp * 0.4) {
+      e.hp = Math.max(1, e.hp); e.dizzy = 130; e.wasDizzy = true; e.stun = 0; e.vx *= 0.4; e.vy = Math.max(e.vy, -2); this.sfx('dizzy');
+      return true;
+    }
+    if (e.hp <= 0) this.killFoe(e, h);
+    return true;
+  }
+
+  finishBoss(b) {
+    b.hp = 1; b.dizzy = 300; b.next(); b.stun = 0; b.vx = 0;
+    for (const s of this.shots) if (!s.friendly) s.life = 0;
+    for (const e of this.foes) if (e !== b && !e.dead) this.killFoe(e);
+    this.spikes = []; this.stop(24); this.flash('#ffffff', 10); this.shake(16); this.sfx('phase'); this.banner('¡REMATALO!', 'PULSA FATALITY CERCA DEL JEFE');
+    this.on('music', 'finish');
+  }
+
+  killFoe(e, h = this.nearestHero(e)) {
+    if (e.dead) return;
+    e.dead = true;
+    if (h) h.score += e.def.score * (h.combo > 9 ? 2 : 1);
+    this.popup(cx(e), e.y - 8, '+' + e.def.score, '#ffe14d');
+    if (e.isBoss) {
+      for (let i = 0; i < 14; i++) this.later(i * 7, () => { this.explode(cx(e) + this.rand(-34, 34), cy(e) + this.rand(-28, 28), 0, 0, true); this.shake(8); });
+      this.flash('#ffffff', 20); this.stop(20); this.world.lock = null;
+      this.phase = 'clear'; this.phaseT = 0; this.tally();
+      this.on('music', 'clear');
+    } else {
+      this.explode(cx(e), cy(e), 0, 0, true);
+      if (e.def.human) this.fx({ k: 'corpse', x: cx(e), y: e.y + e.h, vx: (h ? sign(cx(e) - cx(h)) : 1) * 2.2, vy: -3.6, foe: e, life: 40 });
+      if (this.rng() < 0.09) this.items.push({ kind: this.rng() < 0.5 ? 'energy' : 'heart', x: cx(e), y: e.y, vy: -3, t: 0 });
+    }
+  }
+
+  tryFatality(h) {
+    let best = null, bd = 64;
+    for (const e of this.foes) { const d = Math.max(0, Math.abs(cx(e) - cx(h)) - e.w / 2); if (!e.dead && e.dizzy > 0 && d < bd && (Math.abs(cy(e) - cy(h)) < 60 || e.isBoss)) { bd = d; best = e; } }
+    if (!best) return false;
+    const e = best;
+    h.face = sign(cx(e) - cx(h)) || h.face; h.st = 'fatal'; h.t = 0; h.vx = 0; h.vy = 0; h.anim = 'fatal';
+    this.cine = { h, e, t: 0, dur: 150 };
+    this.sfx('fatality'); this.on('fatality', { hero: h.def.id });
+    return true;
+  }
+
+  updateCine() {
+    const c = this.cine; c.t++; c.h.t++; c.h.clock++;
+    const { h, e } = c, id = h.def.id;
+    if (c.t < 28) { const tx = cx(e) - h.face * (e.w / 2 + 22) - h.w / 2; if (!this.world.boxSolid({ x: tx, y: h.y, w: h.w, h: h.h - 1 })) h.x += (tx - h.x) * 0.2; }
+    if (c.t > 30 && c.t < 96 && c.t % (id === 'bruta' ? 16 : id === 'rin' ? 9 : 6) === 0) {
+      this.sfx(id === 'bruta' ? 'hit2' : 'hit'); this.shake(id === 'bruta' ? 9 : 4);
+      const x = cx(e) + this.rand(-e.w / 2, e.w / 2), y = cy(e) + this.rand(-e.h / 2.4, e.h / 2.4);
+      this.fx({ k: id === 'volt' ? 'slash' : 'hit', x, y, a: this.rand(0, 6.28), color: h.def.color, life: 16, big: true }); this.burst(x, y, h.def.color, 8, 3); e.flash = 4;
+    }
+    if (c.t === 104) { this.flash('#ffffff', 14); this.shake(22); this.sfx('boom'); this.sfx('fatal2'); this.fx({ k: 'nova', x: cx(e), y: cy(e), color: h.def.color, life: 44, r: 180 }); this.burst(cx(e), cy(e), h.def.color, 60, 6); this.burst(cx(e), cy(e), '#ff3355', 40, 5); c.done = true; }
+    this.updateFx();
+    if (c.t >= c.dur) {
+      this.cine = null; h.st = 'free'; h.t = 0; h.inv = 50; h.fatalities++; this.levelFat++; h.score += e.isBoss ? 5000 : 1000; h.energy = Math.min(100, h.energy + 40); h.hp = Math.min(h.maxHp, h.hp + 15);
+      e.fatal = true; this.popup(cx(h), h.y - 14, e.isBoss ? '+5000' : '+1000', '#ffe14d', true); this.killFoe(e, h);
+    }
+  }
+
+  hitProp(p, dmg, h) {
+    p.hp -= dmg; p.flash = 4; this.sfx('ehit');
+    if (p.hp > 0) return;
+    p.gone = true;
+    if (p.k === 'barrel') this.explode(p.x + 8, p.y + 8, 52, 40, false, h);
+    else { this.sfx('break'); this.burst(p.x + 8, p.y + 8, '#c98a4a', 14, 2.6); if (h) h.score += 50; if (p.drop) this.items.push({ kind: p.drop, x: p.x + 8, y: p.y + 14, vy: -3, t: 0 }); }
+  }
+
+  explode(x, y, radius, dmg, soft = false, owner = null, hostile = false) {
+    this.fx({ k: 'boom', x, y, life: 24, r: Math.max(14, radius * 0.8) }); this.burst(x, y, '#ffb040', soft ? 9 : 18, soft ? 2.4 : 3.6); this.sfx('boom');
+    if (!radius) return;
+    this.shake(6);
+    const box = { x: x - radius, y: y - radius, w: radius * 2, h: radius * 2 };
+    if (!hostile) {
+      for (const e of this.foes) if (!e.dead && overlap(box, e)) this.hitFoe(e, { dmg, kb: 3, up: -3, kind: 'blast', dir: sign(cx(e) - x) || 1, y }, owner);
+      for (const p of this.props) if (p.hp > 0 && !p.gone && overlap(box, p)) this.later(5, () => { if (!p.gone) this.hitProp(p, 99, owner); });
+    }
+    if (hostile || !owner) for (const h of this.living()) if (overlap(box, h)) hurtHero(h, Math.min(dmg, 16), sign(cx(h) - x), this, { heavy: true, raw: true });
+  }
+
+  // ------------------------------------------------------------ main step
+  update(inputs) {
+    if (this.over || this.won) return;
+    if (this.shakeT > 0) this.shakeT--;
+    if (this.flashT > 0) this.flashT--;
+    if (this.bannerT > 0) this.bannerT--;
+    if (this.cine) { this.updateCine(); return; }
+    if (this.hitstop > 0) { this.hitstop--; // keep presses made during the freeze
+      this.heroes.forEach((h, i) => { const inp = inputs[i] ?? {}; if (inp.punch && !h.ks.punch && h.st === 'atk') h.queued = true; }); return; }
+    this.time++; this.phaseT++;
+    if (this.phase === 'intro' && this.phaseT > 110) this.phase = 'play';
+    this.world.update();
+    for (const t of [...this.timers]) if (--t.t <= 0) { this.timers.splice(this.timers.indexOf(t), 1); t.fn(); }
+
+    this.heroes.forEach((h, i) => {
+      if (h.out) return;
+      updateHero(h, this.phase === 'play' ? inputs[i] ?? {} : {}, this);
+      this.heroWorld(h);
+    });
+    this.updateCam();
+    this.spawnNear();
+    for (const e of this.foes) if (!e.dead && this.phase !== 'intro') { e.isBoss ? updateBoss(e, this) : updateEnemy(e, this); if (e.y > LEVEL_H + 40) e.dead = true; }
+    this.pushBodies();
+    this.foes = this.foes.filter((e) => !e.dead || this.cine?.e === e);
+    if (this.tut && this.phase === 'play') this.tut.update();
+    this.updateShots(); this.updateSpikes(); this.updateItems(); this.updateFx();
+    this.props = this.props.filter((p) => !p.gone);
+
+    if (!this.boss && this.phase === 'play' && this.living().some((h) => cx(h) > this.arena.x0 + 60)) this.startBoss();
+    if (this.phase === 'clear' && this.phaseT > 330) {
+      if (this.levelIndex >= LEVELS.length - 1) { this.won = true; this.on('victory'); } else this.load(this.levelIndex + 1);
+    }
+  }
+
+  // fighters do not stand inside each other
+  pushBodies() {
+    const b = this.boss; if (!b || b.dead || b.ghost || b.intro > 0 || !b.onGround) return;
+    for (const h of this.living()) {
+      if (!h.onGround || h.st === 'dead' || h.st === 'special' || !overlap(h, b)) continue;
+      const x = h.x + (sign(cx(h) - cx(b)) || 1) * 1.6;
+      if (x > this.arena.x0 && x + h.w < this.arena.x1 && !this.world.boxSolid({ x, y: h.y, w: h.w, h: h.h - 1 })) h.x = x;
+    }
+  }
+
+  startBoss() {
+    this.foes = this.foes.filter((e) => cx(e) > this.arena.x0); this.pending = [];
+    this.world.lock = { x0: this.arena.x0, x1: this.arena.x1 };
+    for (const h of this.living()) h.x = Math.max(h.x, this.arena.x0 + 2);
+    this.boss = makeBoss(this.level.boss, this); this.foes.push(this.boss);
+    this.checkpoint = { x: this.arena.x0 + 40, y: this.arena.floor };
+    this.on('music', this.levelIndex === 9 ? 'final' : 'boss'); this.on('boss', this.level.boss); this.sfx('warning');
+  }
+
+  tally() {
+    const secs = Math.floor(this.time / 60), tb = Math.max(0, 180 - secs) * 20, hb = this.living().reduce((a, h) => a + Math.round((h.hp / h.maxHp) * 1000), 0), fb = this.levelFat * 500;
+    this.result = { secs, time: tb, health: hb, fatal: fb, total: tb + hb + fb };
+    const L = this.living(); for (const h of L) h.score += Math.round(this.result.total / L.length);
+  }
+
+  heroWorld(h) {
+    const w = this.world;
+    if (h.st === 'dead') return;
+    if (this.phase === 'play') {
+      const t = w.hazardTile(h);
+      if (h.y > LEVEL_H + 8 || t === '~') { this.pitfall(h, t === '~'); return; }
+      if (t === '^') hurtHero(h, 14, -h.face, this, { heavy: true, raw: true });
+      for (const z of w.hazards) {
+        if (Math.abs(z.x - cx(h)) > 60) continue;
+        if (z.k === 'icicle') { if (!z.drop && !z.shake && Math.abs(z.x - cx(h)) < 26) z.shake = 1; }
+        const s = hazardState(z, w.time);
+        if (s.on && overlap(s.box, { x: h.x + 2, y: h.y, w: h.w - 4, h: h.h })) { hurtHero(h, z.k === 'crusher' ? 26 : 14, sign(cx(h) - z.x) || -h.face, this, { heavy: true, raw: true }); if (z.k === 'icicle') this.breakIce(z); }
+      }
+    }
+    for (const p of this.props) {
+      if (p.k === 'check' && !p.on && Math.abs(cx(h) - cx(p)) < 16) { p.on = true; this.checkpoint = { x: p.x + 6, y: p.y + p.h }; this.sfx('checkpoint'); this.popup(cx(p), p.y, 'CHECKPOINT', '#6fffc9', true); this.burst(cx(p), p.y, '#6fffc9', 16, 2.5); h.hp = Math.min(h.maxHp, h.hp + 20); }
+      if (p.k === 'window' && !p.used && Math.abs(cx(p) - cx(h)) < 90) { p.used = true; p.t = 1; this.sfx('break'); this.burst(cx(p), cy(p), '#bfe8ff', 14, 2.6); this.later(12, () => { const e = this.addFoe(this.rng() < 0.6 ? 'grunt' : 'ninja', cx(p), p.y + p.h, { vy: -3 }); e.stun = 24; e.vx = sign(cx(h) - cx(p)) * 1.2; }); }
+    }
+  }
+  breakIce(z) { if (z.broken) return; z.broken = true; const s = hazardState(z, 0); this.burst(z.x, s.box.y + 14, '#bfe8ff', 12, 2.4); this.sfx('break'); }
+
+  pitfall(h, liquid) {
+    this.burst(cx(h), Math.min(h.y, LEVEL_H - 20), liquid ? '#ff8030' : '#ffffff', 18, 3); this.sfx('hurt'); this.shake(6);
+    h.hp -= Math.round(25 * this.dmgMul);
+    h.x = h.safe.x; h.y = h.safe.y - h.h; h.vx = 0; h.vy = 0; h.ride = null; h.dash = false; h.trail = []; h.inv = 80;
+    if (h.hp <= 0) { h.hp = 0; h.st = 'dead'; h.t = 0; this.sfx('death'); } else { h.st = 'free'; h.t = 0; }
+  }
+
+  heroDied(h) {
+    h.lives--; this.on('life', h);
+    if (h.lives <= 0) { h.out = true; if (!this.living().length) { this.over = true; this.on('gameover'); } return; }
+    const mate = this.living().find((o) => o !== h && o.st !== 'dead'), at = mate ? { x: mate.safe.x, y: mate.safe.y } : this.checkpoint;
+    Object.assign(h, { x: at.x, y: at.y - HERO_H, h: HERO_H, vx: 0, vy: 0, hp: h.maxHp, energy: Math.max(50, h.energy), st: 'free', t: 0, inv: 130, ride: null, combo: 0, weapon: null, uses: 0, trail: [], slam: false });
+    h.safe = { ...at };
+    this.fx({ k: 'spawn', x: cx(h), y: at.y, color: h.def.color, life: 40 }); this.sfx('spawn');
+  }
+
+  updateCam() {
+    const L = this.living(); if (!L.length) return;
+    const f = L.reduce((a, h) => a + cx(h) + (L.length === 1 ? h.face * 26 : 0), 0) / L.length, b = L.reduce((a, h) => a + h.y, 0) / L.length;
+    let tx = clamp(f - VIEW_W / 2, 0, this.world.width - VIEW_W);
+    if (this.world.lock) tx = this.world.lock.x0; else tx = Math.min(tx, this.arena.x0);
+    this.cam.x += clamp((tx - this.cam.x) * 0.09, -7, 7);
+    this.cam.y += (clamp(b - 110, 0, LEVEL_H - VIEW_H) - this.cam.y) * 0.08;
+    if (L.length > 1) for (const h of L) h.x = clamp(h.x, this.cam.x + 1, this.cam.x + VIEW_W - h.w - 1);
+  }
+
+  spawnNear() {
+    this.pending = this.pending.filter((e) => {
+      if (e.x > this.cam.x + VIEW_W + 40) return true;
+      this.addFoe(e.k, e.x, e.up ? e.y + 16 : e.y, e.up ? { up: true } : {}); return false;
+    });
+  }
+
+  updateShots() {
+    const w = this.world;
+    for (const s of this.shots) {
+      s.t++; s.life--;
+      if (s.homing) {
+        const tgt = s.friendly ? this.nearestFoe({ x: s.x, y: s.y, w: 0, h: 0 }, 150) : this.nearestHero({ x: s.x, w: 0 });
+        if (tgt) {
+          const sp = s.max ?? Math.hypot(s.vx, s.vy), a = Math.atan2(cy(tgt) - s.y, cx(tgt) - s.x);
+          s.vx += Math.cos(a) * s.homing * sp; s.vy += Math.sin(a) * s.homing * sp;
+          const v = Math.hypot(s.vx, s.vy) || 1; s.vx *= sp / v; s.vy *= sp / v;
+        }
+      }
+      if (s.ax) s.vx += s.ax;
+      s.vy += s.grav; s.x += s.vx; s.y += s.vy;
+      const box = { x: s.x - s.r, y: s.y - s.r, w: s.r * 2, h: s.r * 2 };
+      const ground = s.kind === 'quake' || s.kind === 'equake' || s.kind === 'snowball' || s.kind === 'puddle';
+      if (!s.ghost && !ground && s.y > -20 && w.solidAt(s.x, s.y)) { this.endShot(s, true); continue; }
+      if (ground && s.kind !== 'puddle') { if (w.solidAt(s.x + sign(s.vx) * s.r, s.y - 3) || !w.solidAt(s.x, s.y + s.r + 4)) s.life = 0; else if (s.t % 5 === 0) this.dust(s.x, s.y + s.r, 2); }
+      if (s.friendly) {
+        for (const e of this.foes) {
+          if (e.dead || e.ghost || s.hit.has(e) || !(overlap(box, e) || this.segHit(e, box))) continue;
+          s.hit.add(e);
+          this.hitFoe(e, { dmg: s.dmg, dir: sign(s.vx) || 1, kind: 'shot', kb: s.pierce ? 1.6 : 0.6, y: s.y, up: s.kind === 'quake' ? -5 : 0 }, s.owner);
+          if (!s.pierce) { this.endShot(s, true); break; }
+        }
+        if (s.life > 0) for (const p of this.props) if (p.hp > 0 && !s.hit.has(p) && overlap(box, p)) { s.hit.add(p); this.hitProp(p, s.dmg, s.owner); if (!s.pierce) { this.endShot(s, true); break; } }
+        if (s.life > 0) for (const o of this.shots) if (!o.friendly && o.hp && o.life > 0 && Math.hypot(o.x - s.x, o.y - s.y) < 10) { o.life = 0; this.explode(o.x, o.y, 0, 0, true); if (!s.pierce) s.life = 0; }
+      } else for (const h of this.living()) {
+        if (!overlap(box, h)) continue;
+        const r = hurtHero(h, s.dmg, sign(s.vx) || sign(cx(h) - s.x), this, { shot: s, heavy: s.heavy });
+        if (r && r !== 'reflect' && !['puddle', 'equake', 'clone', 'tornado', 'boomerang'].includes(s.kind)) this.endShot(s, true);
+      }
+      if (s.life === 0 && s.blast) this.endShot(s, true);
+    }
+    this.shots = this.shots.filter((s) => s.life > 0 && s.y < LEVEL_H + 40 && s.y > -80 && s.x > this.cam.x - 60 && s.x < this.cam.x + VIEW_W + 60);
+  }
+  endShot(s, impact) {
+    s.life = -1;
+    if (s.blast) this.explode(s.x, s.y, s.blast, s.dmg, false, s.owner, !s.friendly);
+    else if (impact) this.fx({ k: 'spark', x: s.x, y: s.y, color: s.friendly ? s.owner?.def.color ?? '#fff' : '#ff8060', life: 7 });
+    if (s.puddle) { const f = this.world.floorBelow(s.x - s.vx, s.y - 12); if (f !== null) this.shot({ x: s.x, y: f - 4, vx: 0, vy: 0, kind: 'puddle', acid: s.kind === 'acid', dmg: 8, r: 7, life: 90 }); }
+  }
+
+  updateSpikes() {
+    for (const s of this.spikes) {
+      s.t++;
+      if (s.t === s.warn) { this.sfx('swing2'); this.dust(s.x, s.y, 8); }
+      const a = s.t - s.warn; s.k = a < 0 ? 0 : a < 5 ? a / 5 : a < 22 ? 1 : Math.max(0, 1 - (a - 22) / 10);
+      if (a > 0 && a < 22) for (const h of this.living()) if (overlap({ x: s.x - 9, y: s.y - 58 * s.k, w: 18, h: 58 * s.k }, h)) hurtHero(h, 14, sign(cx(h) - s.x), this, { heavy: true, raw: true });
+    }
+    this.spikes = this.spikes.filter((s) => s.t < s.warn + 32);
+    for (const z of this.world.hazards) if (z.k === 'icicle') { if (z.shake > 0 && !z.drop && ++z.shake > 20) z.drop = 1; else if (z.drop && !z.broken) { z.drop++; const b = hazardState(z, 0).box; if (this.world.solidAt(z.x, b.y + b.h) || b.y > LEVEL_H) this.breakIce(z); } }
+  }
+
+  updateItems() {
+    for (const it of this.items) {
+      it.t++;
+      if (!it.static) { it.vy = Math.min(it.vy + 0.2, 4); it.y += it.vy; const f = this.world.floorBelow(it.x, it.y - 8); if (it.vy > 0 && f !== null && it.y >= f - 2) { it.y = f - 2; it.vy = 0; } }
+      for (const h of this.living()) if (h.st !== 'dead' && it.t > 12 && overlap({ x: it.x - 9, y: it.y - 18, w: 18, h: 20 }, h)) { it.gone = true; this.pick(h, it.kind); }
+    }
+    this.items = this.items.filter((i) => !i.gone && i.y < LEVEL_H + 40);
+  }
+  pick(h, kind) {
+    const L = { life: 'VIDA EXTRA', speed: 'VELOCIDAD', armor: 'ESCUDO', energy: 'ENERGIA', heart: 'SALUD' };
+    if (kind === 'life') h.lives = Math.max(h.lives, Math.min(9, h.lives + 1));
+    else if (kind === 'speed') h.speedT = 720;
+    else if (kind === 'armor') h.armorT = 720;
+    else if (kind === 'energy') h.energy = 100;
+    else if (kind === 'heart') h.hp = Math.min(h.maxHp, h.hp + 40);
+    else { h.weapon = kind; h.uses = WEAPONS[kind].uses; }
+    h.score += 100; this.sfx(kind === 'life' ? 'life' : 'power'); this.say(L[kind] ?? WEAPONS[kind].name, h, '#ffe14d'); this.burst(cx(h), cy(h), '#ffe14d', 12, 2.4);
+  }
+
+  updateFx() {
+    for (const f of this.fxs) { f.t++; if (f.k === 'corpse') { f.x += f.vx; f.y += f.vy; f.vy += 0.25; } }
+    this.fxs = this.fxs.filter((f) => f.t < f.life);
+    for (const p of this.parts) { p.x += p.vx; p.y += p.vy; p.vy += p.g; p.life--; }
+    this.parts = this.parts.filter((p) => p.life > 0); if (this.parts.length > 500) this.parts.splice(0, this.parts.length - 500);
+    for (const p of this.pops) p.t++;
+    this.pops = this.pops.filter((p) => p.t < (p.big ? 54 : 34));
+  }
+}

@@ -1,0 +1,214 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Game } from '../src/sim/game.js';
+import { LEVELS } from '../src/sim/levels.js';
+import { HEROES, WEAPONS, hurtHero, HERO_H } from '../src/sim/hero.js';
+import { ENEMIES, makeEnemy } from '../src/sim/enemies.js';
+import { BOSSES } from '../src/sim/bosses.js';
+import { hazardState } from '../src/sim/world.js';
+import { cx } from '../src/sim/constants.js';
+import { Save } from '../src/core/save.js';
+import { play } from './bot.js';
+import { LESSONS } from '../src/sim/tutorial.js';
+
+// flat, empty stage with controls enabled
+function arena(hero = 'volt', opt = {}) {
+  const events = [], g = new Game({ heroes: [].concat(hero), on: (t, d) => events.push([t, d]), ...opt });
+  g.pending = []; g.phase = 'play'; g.props = []; g.items = []; g.events = events;
+  for (const h of g.heroes) h.inv = 0;
+  return g;
+}
+const run = (g, n, input = {}) => { for (let i = 0; i < n; i++) g.update([input]); };
+const tap = (g, input, gap = 3) => { g.update([input]); run(g, gap); };
+const foe = (g, kind, dx, o) => { const h = g.heroes[0]; return g.addFoe(kind, cx(h) + dx, h.y + h.h, o); };
+
+test('move, jump, crouch and face both ways', () => {
+  const g = arena(), h = g.heroes[0], x0 = h.x, y0 = h.y;
+  run(g, 20, { right: true }); assert.ok(h.x > x0 + 20); assert.equal(h.face, 1);
+  run(g, 10, { left: true }); assert.equal(h.face, -1);
+  run(g, 20); g.update([{ jump: true }]); run(g, 12, { jump: true }); assert.ok(h.y < y0 - 40, 'jump clears 2.5 tiles');
+  run(g, 60); assert.equal(h.y, y0);
+  run(g, 3, { down: true }); assert.ok(h.h < HERO_H); assert.equal(h.y + h.h, y0 + HERO_H, 'feet stay planted');
+  run(g, 3); assert.equal(h.h, HERO_H);
+});
+
+test('three-hit chain leaves a humanoid dizzy and the fatality finishes it', () => {
+  const g = arena(), h = g.heroes[0], e = foe(g, 'grunt', 24, { hp: 30, maxHp: 30 });
+  for (let i = 0; i < 90 && !e.dizzy; i++) g.update([{ punch: i % 6 === 0 }]);
+  assert.ok(e.dizzy > 0, 'finisher opens the fatality window'); assert.equal(e.dead, false);
+  const s = h.score; run(g, 30); g.update([{ fatality: true }]); assert.ok(g.cine, 'cinematic starts');
+  run(g, 160); assert.equal(e.dead, true); assert.equal(h.fatalities, 1); assert.ok(h.score >= s + 1000);
+});
+
+test('fatality does nothing without a dizzy rival', () => {
+  const g = arena(), e = foe(g, 'grunt', 24); g.update([{ fatality: true }]);
+  assert.equal(g.cine, null); assert.equal(e.hp, e.maxHp);
+});
+
+test('block + forward, forward teleports behind the rival and the next hit is critical', () => {
+  const g = arena(), h = g.heroes[0], e = foe(g, 'turret', 70);
+  run(g, 14, { block: true }); g.update([{ block: true, right: true }]); run(g, 2, { block: true }); g.update([{ block: true, right: true }]);
+  assert.equal(h.st, 'blink'); assert.ok(h.x > e.x + e.w, 'other side'); assert.equal(h.face, -1, 'looks at the rival');
+  run(g, 11); const hp = e.hp; g.update([{ punch: true }]); run(g, 12); assert.equal(hp - e.hp, 16, 'double damage');
+});
+
+test('running does not teleport and teleport needs energy', () => {
+  const g = arena(), h = g.heroes[0]; h.energy = 0;
+  run(g, 14, { block: true }); h.energy = 3; g.update([{ block: true, right: true }]); g.update([{ block: true }]); g.update([{ block: true, right: true }]); assert.equal(h.st, 'block');
+  run(g, 5); g.update([{ right: true }]); g.update([{}]); g.update([{ right: true }]); assert.equal(h.st, 'free'); assert.equal(h.dash, true, 'double tap is a sprint');
+});
+
+for (const d of HEROES) test(`${d.id}: heavy, special and command move all hurt`, () => {
+  for (const [name, seq] of [['heavy', [[{ heavy: true }, 1]]], ['special', [[{ special: true }, 1]]], ['cmd', [[{ down: true }, 4], [{ right: true }, 2], [{ punch: true }, 1]]]]) {
+    const g = arena(d.id), h = g.heroes[0]; h.energy = 100; const e = foe(g, 'turret', 34, { hp: 500, maxHp: 500, stun: 200 });
+    for (const [i, n] of seq) run(g, n, i); if (name === 'cmd') assert.equal(h.st, 'cmd');
+    run(g, 80); assert.ok(e.hp < 500, name); if (name !== 'heavy') assert.ok(h.energy < 100, name + ' costs energy');
+  }
+});
+
+test('guard absorbs, late guard chips, parry reflects the bullet', () => {
+  const g = arena(), h = g.heroes[0]; run(g, 20, { block: true }); hurtHero(h, 20, -1, g, { src: { isBoss: true } }); assert.equal(h.hp, 98, 'chip only');
+  const g2 = arena(), h2 = g2.heroes[0]; g2.shot({ x: cx(h2) + 26, y: h2.y + 12, vx: -4, vy: 0, kind: 'dagger', dmg: 10, r: 3, life: 60 });
+  const s = g2.shots[0]; run(g2, 6, { block: true }); assert.equal(h2.hp, 100); assert.equal(s.friendly, true); assert.ok(s.vx > 0);
+  const g3 = arena(), h3 = g3.heroes[0]; run(g3, 20, { block: true }); hurtHero(h3, 20, 1, g3, { src: { isBoss: true } }); assert.equal(h3.hp, 80, 'back is exposed');
+});
+
+test('heavy hit knocks down: invulnerable on the floor and right after getting up', () => {
+  const g = arena(), h = g.heroes[0]; hurtHero(h, 20, -1, g, { heavy: true }); assert.equal(h.st, 'knock'); assert.equal(h.hp, 80);
+  const seen = new Set(); for (let i = 0; i < 120 && h.st !== 'free'; i++) { run(g, 1); seen.add(h.st); if (h.st === 'down' || h.st === 'getup') { hurtHero(h, 50, 1, g); assert.equal(h.hp, 80); } }
+  assert.ok(seen.has('down') && seen.has('getup')); hurtHero(h, 50, 1, g); assert.equal(h.hp, 80, 'wake-up protection'); run(g, 70); hurtHero(h, 5, 1, g); assert.equal(h.hp, 75);
+});
+
+test('three lives, checkpoint respawn, then game over', () => {
+  const g = arena(), h = g.heroes[0]; g.checkpoint = { x: 200, y: 192 };
+  for (let left = 2; left >= 0; left--) { h.inv = 0; hurtHero(h, 999, 1, g); assert.equal(h.st, 'dead'); run(g, 130); assert.equal(h.lives, left); if (left) { assert.ok(Math.abs(h.x - 200) < 2); assert.equal(h.hp, h.maxHp); assert.ok(h.inv > 0); } }
+  assert.equal(g.over, true); assert.deepEqual(g.events.filter((e) => e[0] === 'gameover').length, 1);
+});
+
+test('power-ups: life, speed, armour, energy, health', () => {
+  const g = arena(), h = g.heroes[0]; h.hp = 50; h.energy = 0;
+  for (const k of ['life', 'speed', 'armor', 'energy', 'heart']) g.pick(h, k);
+  assert.equal(h.lives, 4); assert.ok(h.speedT > 0 && h.armorT > 0); assert.equal(h.energy, 100); assert.equal(h.hp, 90);
+  hurtHero(h, 10, 1, g); assert.equal(h.hp, 86, 'armour cuts 60%');
+});
+
+test('S11: every weapon is melee, hits harder and further, then breaks', () => {
+  const reachOf = (w) => { for (let dx = 70; dx > 10; dx--) { const g = arena(), e = foe(g, 'turret', dx); if (w) g.pick(g.heroes[0], w); g.heroes[0].h; g.update([{ down: true }]); run(g, 2, { down: true }); g.update([{ down: true, punch: true }]); run(g, 14, { down: true }); if (e.hp < e.maxHp) return dx; } return 0; };
+  const bare = reachOf(null); for (const k in WEAPONS) assert.ok(reachOf(k) > bare, k);
+  for (const k in WEAPONS) { const g = arena(), h = g.heroes[0], e = foe(g, 'turret', 24, { hp: 900, maxHp: 900 }); g.pick(h, k); h.uses = 1; g.update([{ punch: true }]); run(g, 14); assert.ok(900 - e.hp > 8, k); assert.equal(h.weapon, null, k + ' breaks'); }
+  for (const d of HEROES) { const g = arena(d.id); for (let i = 0; i < 40; i++) g.update([{ punch: i % 5 === 0, heavy: i % 7 === 0, shoot: true }]); assert.equal(g.shots.length, 0, 'no hero firearm'); }
+});
+
+test('S11: holding a direction breaks into a run, and running attacks chain', () => {
+  const g = arena(), h = g.heroes[0]; run(g, 12, { right: true }); const walk = h.vx; run(g, 24, { right: true }); assert.equal(h.dash, true); assert.ok(h.vx > walk * 1.35); assert.equal(h.anim, 'sprint');
+  g.update([{ right: true, punch: true }]); assert.equal(h.move, 'rush'); for (let i = 0; i < 30; i++) g.update([{ punch: i % 4 === 0 }]); assert.ok(['p2', 'p3'].includes(h.move));
+  const g2 = arena(), h2 = g2.heroes[0]; run(g2, 36, { right: true }); g2.update([{ right: true, heavy: true }]); assert.equal(h2.move, 'slide');
+});
+
+test('S11: launcher, air chain and dive', () => {
+  const g = arena(), h = g.heroes[0], e = foe(g, 'grunt', 22, { hp: 300, maxHp: 300 }); g.update([{ up: true, punch: true }]); run(g, 12); assert.ok(e.vy < 0 || !e.onGround, 'launched');
+  run(g, 50); h.y -= 40; h.onGround = false; g.update([{ heavy: true }]); assert.equal(h.move, 'dive'); run(g, 30); assert.equal(h.onGround, true); assert.ok(['land', 'free'].includes(h.st));
+});
+
+test('S12: bosses are fighters of hero size that guard, combo and stagger', () => {
+  const looks = new Set(); for (const [k, d] of Object.entries(BOSSES)) { assert.ok(d.h <= HERO_H * 1.25 && d.w <= 20, k); assert.ok(d.moves.length >= 3); for (const m of d.moves) assert.equal(typeof d.states[m], 'function', k + ' ' + m); looks.add(d.moves.join()); } assert.equal(looks.size, 10);
+  const g = new Game({ level: 0 }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; run(g, 200); const b = g.boss; b.next(); b.go('guard'); b.face = -1; const hp = b.hp;
+  g.hitFoe(b, { dmg: 10, dir: 1, kind: 'melee' }, h); assert.ok(hp - b.hp <= 2, 'guard chips'); g.hitFoe(b, { dmg: 10, dir: -1, kind: 'melee' }, h); assert.ok(hp - b.hp >= 10, 'back is open');
+  b.next(); b.poise = 0; for (let i = 0; i < 12 && !b.stun; i++) { b.s = 'idle'; g.hitFoe(b, { dmg: 12, dir: 1, kind: 'melee' }, h); } assert.ok(b.stun > 0, 'poise breaks');
+});
+
+test('S12: the scrap king hook drags an open hero but a guard stops it', () => {
+  for (const block of [false, true]) { const g = new Game({ level: 1 }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; run(g, 160); const b = g.boss; h.x = b.x - 110; h.inv = 0; h.st = 'free'; h.hp = h.maxHp; h.face = 1; b.go('hook'); const d0 = b.x - h.x; run(g, 40, { block }); assert.equal(b.x - h.x < d0 - 40, !block, block ? 'guarded' : 'dragged'); }
+});
+
+test('shield trooper stops frontal shots but not attacks from behind', () => {
+  const g = arena(), h = g.heroes[0], e = foe(g, 'shield', 40); e.face = -1;
+  g.hitFoe(e, { dmg: 5, dir: 1, kind: 'shot' }, h); assert.equal(e.hp, e.maxHp);
+  g.hitFoe(e, { dmg: 5, dir: -1, kind: 'shot' }, h); assert.equal(e.hp, e.maxHp - 5);
+});
+
+test('ten zones: unique theme, twist and boss, with checkpoints and the promised mechanic', () => {
+  assert.equal(LEVELS.length, 10); for (const k of ['theme', 'twist', 'boss', 'name']) assert.equal(new Set(LEVELS.map((l) => l[k])).size, 10, k);
+  for (const l of LEVELS) assert.ok(l.ents.filter((e) => e.k === 'check').length >= 2, l.name);
+  const has = (i, k) => LEVELS[i].ents.some((e) => e.k === k), tile = (i, c) => LEVELS[i].map.some((col) => col.includes(c));
+  assert.ok(has(1, 'window')); assert.ok(LEVELS[2].movers.length >= 4); assert.ok(has(3, 'turret') && LEVELS[3].hazards.length >= 4); assert.ok(LEVELS[4].ents.filter((e) => e.k === 'buggy').length >= 4);
+  assert.ok(LEVELS[5].ice && tile(5, 'I')); assert.ok(tile(6, '>') && tile(6, '<')); assert.ok(has(7, 'mutant')); assert.ok(LEVELS[8].gravity < 0.6); assert.equal(BOSSES[LEVELS[9].boss].phases, 3);
+});
+
+test('ice slides, belts drag and low gravity lifts higher', () => {
+  const slide = (lv) => { const g = new Game({ level: lv }); g.pending = []; g.phase = 'play'; run(g, 40, { right: true }); const x = g.heroes[0].x; run(g, 30); return g.heroes[0].x - x; };
+  assert.ok(slide(5) > slide(0) * 3);
+  const b = new Game({ level: 6 }), h = b.heroes[0]; b.pending = []; b.phase = 'play'; b.world.hazards = []; h.x = 13 * 16; run(b, 20); assert.ok(h.x > 13 * 16 + 12);
+  const peak = (lv) => { const g = new Game({ level: lv }), q = g.heroes[0]; g.pending = []; g.phase = 'play'; run(g, 3); let m = q.y; const y = q.y; for (let i = 0; i < 60; i++) { run(g, 1, { jump: true }); m = Math.min(m, q.y); } return y - m; };
+  assert.ok(peak(8) > peak(0) * 1.3);
+});
+
+test('timed hazards only hurt while active', () => {
+  for (const k of ['flame', 'laser', 'crusher']) { const z = { k, x: 0, y: 192, h: 80, cycle: 150, duty: 60 }, on = Array.from({ length: 150 }, (_, t) => hazardState(z, t).on).filter(Boolean).length; assert.ok(on > 5 && on < 90, k); }
+});
+
+test('eight or more enemies covering ground, flying and ranged, each with its own brain', () => {
+  const d = Object.values(ENEMIES); assert.ok(new Set(d.map((e) => e.ai)).size >= 8); for (const t of ['ground', 'flying', 'ranged', 'vehicle']) assert.ok(d.some((e) => e.type === t), t);
+  assert.equal(makeEnemy('grunt', 100, 192).y + 30, 192);
+});
+
+test('every boss runs every one of its attacks and can hurt an idle hero', () => {
+  LEVELS.forEach((l, i) => {
+    const g = new Game({ level: i, lives: 99, seed: 5 }), h = g.heroes[0], seen = new Set(), name = l.boss; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; let hits = 0;
+    for (let f = 0; f < 60 * 60; f++) { g.update([{}]); if (g.boss) seen.add(g.boss.s); if (h.hp < h.maxHp) { hits++; h.hp = h.maxHp; } }
+    for (const m of [...BOSSES[name].moves, 'combo', 'guard']) assert.ok(seen.has(m), `${name}: ${m}`); assert.ok(hits > 3, name + ' is a threat');
+  });
+});
+
+test('final boss: three phases, dizzy finish, fatality, victory', () => {
+  const g = new Game({ level: 9, on: () => {} }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; const seen = new Set();
+  for (let i = 0; i < 60 * 120 && !g.won; i++) {
+    h.hp = h.maxHp; const b = g.boss; if (b && !b.dead) { seen.add(b.phase); if (!b.dizzy) g.hitFoe(b, { dmg: 12, dir: 1, kind: 'special' }, h); else { h.x = b.x - 24; h.st = h.st === 'fatal' ? 'fatal' : 'free'; } }
+    g.update([{ fatality: i % 2 === 0 }]);
+  }
+  assert.deepEqual([...seen], [1, 2, 3]); assert.equal(h.fatalities, 1); assert.equal(g.won, true);
+});
+
+test('co-op: independent players, partner revives next to the survivor, no early game over', () => {
+  const g = arena(['volt', 'bruta']), [a, b] = g.heroes, x = [a.x, b.x]; for (let i = 0; i < 20; i++) g.update([{ right: true }, { left: true }]); assert.ok(a.x > x[0] && b.x < x[1]);
+  a.lives = 1; a.inv = 0; hurtHero(a, 999, 1, g); run(g, 130); assert.equal(a.out, true); assert.ok(!g.over);
+});
+
+test('falling into a pit costs health and returns to safe ground', () => {
+  const g = arena(), h = g.heroes[0]; run(g, 12); const safe = h.safe.x; h.x = 29 * 16; h.y = 260; run(g, 1); assert.equal(h.hp, 75); assert.equal(h.x, safe);
+});
+
+test('ranking keeps the eight best and survives without localStorage', () => {
+  for (let i = 1; i <= 10; i++) Save.add({ name: 'T' + i, score: i * 100 }); assert.deepEqual(Save.ranking().map((e) => e.score), [1000, 900, 800, 700, 600, 500, 400, 300]); assert.equal(Save.qualifies(300), false); assert.equal(Save.qualifies(301), true);
+});
+
+test('every level can be cleared by every hero using only the controls', () => {
+  for (const d of HEROES) for (let level = 0; level < 10; level++) { const r = [1, 2, 3, 4].some((seed) => play({ hero: d.id, level, seed, lives: 60, only: true, maxFrames: 60 * 200 }).log.length); assert.ok(r, `${d.id} level ${level + 1}`); }
+});
+
+test('the whole game can be won from the first level with three lives', () => {
+  const r = HEROES.flatMap((d) => [1, 2, 3, 4, 5, 6].map((seed) => play({ hero: d.id, seed }))); assert.ok(r.some((x) => x.won), JSON.stringify(r.map((x) => x.level)));
+  console.log('levels reached by the bot:', r.map((x) => (x.won ? 'WON' : x.level)).join(' '));
+});
+
+// scripted player that follows the lesson cards exactly as written
+const near = (h, d, act) => { const dx = d.x - h.x; return Math.abs(dx) > 26 || Math.sign(dx) !== h.face ? { [dx > 0 ? 'right' : 'left']: true } : act; };
+const SCRIPT = {
+  walk: (t) => ({ right: t % 60 < 30, left: t % 60 >= 30 }), run: (t) => ({ right: t % 160 < 80, left: t % 160 >= 80 }), jump: (t) => ({ jump: t % 30 < 10 }), crouch: () => ({ down: true }),
+  combo: (t, h, d) => near(h, d, { punch: t % 6 === 0 }), heavy: (t, h, d) => near(h, d, { heavy: t % 40 === 0 }), upper: (t, h, d) => near(h, d, { up: true, punch: t % 40 === 0 }),
+  block: (t, h, d) => (Math.sign(d.x - h.x) !== h.face ? { [d.x > h.x ? 'right' : 'left']: true } : { block: true }),
+  blink: (t, h) => ({ block: true, [h.face > 0 ? 'right' : 'left']: t % 40 === 20 || t % 40 === 24 }), special: (t) => ({ special: t % 20 === 5 }),
+  cmd: (t) => ({ down: t % 40 < 4, right: t % 40 >= 4 && t % 40 < 7, punch: t % 40 === 7 }), fatality: (t, h, d) => near(h, d, { fatality: t % 10 === 0 }),
+};
+
+for (const d of HEROES) test(`guided level 1: ${d.id} completes the twelve lessons in order and the gate opens`, () => {
+  const g = new Game({ heroes: [d.id], tutorial: true }), h = g.heroes[0], seen = []; run(g, 112);
+  for (let i = 0; i < 60 * 120 && g.tut; i++) { const L = g.tut.lesson.id; if (seen.at(-1) !== L) seen.push(L); assert.ok(h.x + h.w <= g.tut.gate, 'the gate holds'); g.update([g.tut.okT ? {} : SCRIPT[L](g.tut.t, h, g.tut.d ?? h)]); }
+  assert.deepEqual(seen, LESSONS.map((l) => l.id)); assert.equal(g.tut, null); assert.equal(g.world.lock, null); assert.equal(h.score, 0, 'practice does not score'); assert.equal(h.fatalities, 0); assert.equal(h.lives, 3);
+  run(g, 200, { right: true }); assert.ok(h.x > 22 * 16, 'can leave the room');
+});
+
+test('guided level 1: a lesson waits for its own move, can be skipped, and only exists in level 1', () => {
+  const g = new Game({ tutorial: true }); run(g, 112); for (let i = 0; i < 300; i++) g.update([{ punch: i % 8 === 0 }]); assert.equal(g.tut.lesson.id, 'walk');
+  g.tut.finish(false); assert.equal(g.tut, null); assert.equal(g.world.lock, null); assert.equal(new Game({ tutorial: true, level: 1 }).tut, null);
+});

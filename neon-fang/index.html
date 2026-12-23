@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05020e">
+<title>NEON FANG</title>
+<style>
+  html,body{margin:0;height:100%;background:#05020e;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #wrap{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#1c0c3c,#05020e 70%)}
+  #screen{position:relative;width:min(100vw,calc(100vh*16/9));width:min(100dvw,calc(100dvh*16/9));aspect-ratio:16/9;box-shadow:0 0 80px #7a2aff55}
+  #game{display:block;width:100%;height:100%;image-rendering:pixelated}
+  #screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#00000026 2px 3px)}
+  #touch{display:none;position:fixed;inset:0;font:700 12px ui-monospace,monospace;color:#fff}
+  @media (pointer:coarse){#touch{display:block}}
+  #pad{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:18px;width:142px;height:142px;border-radius:50%;background:#ffffff14;border:2px solid #ffffff38}
+  #pad i{position:absolute;font-style:normal;font-size:20px;opacity:.8}
+  #touch b{position:absolute;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--c,#fff3);border:2px solid #ffffff70;opacity:.72}
+  #touch b.on{opacity:1;transform:scale(.92);filter:brightness(1.5)}
+  #touch b.s{width:44px;height:34px;border-radius:10px;font-size:12px}
+  #rot{display:none;position:fixed;top:12px;width:100%;text-align:center;color:#8af4ff;font:14px ui-monospace,monospace}
+  @media (pointer:coarse) and (orientation:portrait){#rot{display:block}}
+</style>
+</head>
+<body>
+<div id="wrap"><div id="screen"><canvas id="game" width="384" height="216" aria-label="NEON FANG, videojuego"></canvas></div></div>
+<div id="touch">
+  <div id="pad"><i style="left:8px;top:58px">◀</i><i style="right:8px;top:58px">▶</i><i style="left:61px;top:6px">▲</i><i style="left:61px;bottom:6px">▼</i></div>
+  <b data-a="jump" style="--c:#25c06a88;right:84px;bottom:14px">SALTO</b>
+  <b data-a="punch" style="--c:#ff2a5a88;right:16px;bottom:52px">GOLPE</b>
+  <b data-a="heavy" style="--c:#2a8aff88;right:152px;bottom:52px">FUERTE</b>
+  <b data-a="special" style="--c:#ffb02a88;right:84px;bottom:90px">ESP</b>
+  <b data-a="block" style="--c:#8a5aff88;right:152px;bottom:122px">BLOQ</b>
+  <b data-a="fatality" style="--c:#a00a2acc;right:16px;bottom:122px">FAT</b>
+  <b class="s" data-a="pause" style="right:16px;top:12px">II</b>
+  <b class="s" data-a="mute" style="right:68px;top:12px">♪</b>
+</div>
+<div id="rot">Gira el teléfono para jugar mejor</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "neon-fang",
+  "version": "1.0.0",
+  "description": "Run & gun de pelea 2D con pixel art procedural. Sin dependencias.",
+  "private": true,
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "build": "node scripts/build.js",
+    "start": "node scripts/serve.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module"
+}

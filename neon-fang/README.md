@@ -1,0 +1,61 @@
+# NEON FANG
+
+Run & gun de pelea en 2D para la Gentleman Game Jam. La Hollow Corp drenó la Chispa creativa de las diez zonas de Fangea; tres luchadores van a recuperarla a golpes.
+
+**Para jugar:** abre `dist/neon-fang.html` en el navegador. Es un solo archivo, sin instalación ni conexión.
+
+## Controles
+
+| Acción | 1 jugador | P1 co-op | P2 co-op | Mando |
+| --- | --- | --- | --- | --- |
+| Mover (mantén para correr) | Flechas o WASD | WASD | Flechas | Stick o cruceta |
+| Saltar | Espacio | Espacio | Num 0 / O | A |
+| Golpe | J / Z | F | Num 1 / J | X |
+| Golpe fuerte | K / X | G | Num 2 / K | Y |
+| Especial | L / C | H | Num 3 / L | B |
+| Bloqueo | I / Shift | R | Num 4 / I | LB, RB |
+| Fatality | U / V | T | Num 5 / U | LT, RT |
+
+`Esc` o `P` pausa, `M` silencia, `F` en el título activa pantalla completa. En el móvil aparecen controles táctiles.
+
+El nivel 1 empieza con un entrenamiento guiado: 12 lecciones con sus teclas, una demo de cada movimiento y un muñeco para practicar. `Tab`, Select en el mando o el menú de pausa lo omiten.
+
+## Combos
+
+- **Bloqueo + → →**: teletransporte detrás del rival. El golpe siguiente es crítico (daño doble).
+- **Golpe x3**: combo que deja mareado al enemigo. Con **Fatality** lo rematas.
+- **↓ → + golpe**: técnica propia de cada luchador.
+- **Golpe, golpe, fuerte**: cierra el combo con un mazazo.
+- **Corriendo**: golpe embiste y sigue en combo; fuerte se desliza y eleva.
+- **↑ + golpe y salto**: gancho y combo aéreo. **Fuerte en el aire**: picada con onda de choque.
+- **↓ + golpe**: barrida.
+- **Bloqueo justo antes del impacto**: parry, devuelve los proyectiles.
+
+## Contenido
+
+| | |
+| --- | --- |
+| Luchadores | VOLT (velocidad), RIN (doble salto y portales), BRUTA (fuerza y defensa) |
+| Zonas | Selva, ciudad, cavernas, base, desierto, nieve, fábrica, laboratorio, nave y fortaleza, cada una con su mecánica |
+| Enemigos | 12 tipos: terrestres, voladores, a distancia y vehículos |
+| Jefes | 10 luchadores del tamaño de los héroes, con guardia, combos y tres habilidades propias; el último tiene 3 fases |
+| Ataques | Golpe, golpe fuerte, bloqueo, técnica (onda o portal a distancia), especial y fatality |
+| Armas que se recogen | Katana, lanza y mazo. Se rompen con el uso |
+| Potenciadores | Salud, energía, velocidad, escudo y vida extra |
+
+## Desarrollo
+
+Requiere Node 20.11 o posterior. No hay dependencias.
+
+```sh
+npm test       # reglas, jefes y un bot que termina el juego usando solo los controles
+npm run build  # genera dist/neon-fang.html
+npm start      # servidor local en http://localhost:8124
+```
+
+- `src/sim`: reglas del juego, sin DOM y deterministas con semilla.
+- `src/gfx`: rasterizador de pixel art, esqueletos animados, escenarios y HUD.
+- `src/core`: audio sintetizado, entrada y guardado local.
+- `?level=5&hero=rin` en la URL empieza directamente en una zona.
+
+Todo el arte, la música y los efectos se generan por código. No hay recursos de terceros.
