@@ -11,19 +11,19 @@ export const HEROES = [
     id: 'volt', name: 'VOLT', title: 'CORREDOR DE NEON', speed: 2.55, jump: 7.1, jumps: 1, hp: 100, pow: 1, atkSpeed: 1.15, reach: 1.1, blink: 100,
     stats: { FUERZA: 3, VELOCIDAD: 5, DEFENSA: 3 }, color: '#25e0ff',
     arm: 'CUCHILLAS', special: { name: 'TORMENTA', cost: 50 }, cmd: { name: 'ARCO VOLTAICO', cost: 25 }, fatality: 'SOBRECARGA',
-    bio: 'MENSAJERO MAS RAPIDO QUE SU PROPIA SOMBRA',
+    passive: { name: 'FURIA', text: '+10% DE DAÑO TRAS EJECUTAR O 5 S SIN RECIBIR DAÑO' },
   },
   {
     id: 'rin', name: 'RIN', title: 'BRUJA DEL PULSO', speed: 2.35, jump: 6.9, jumps: 2, hp: 80, pow: 0.85, atkSpeed: 1, reach: 1, blink: 150,
     stats: { FUERZA: 2, VELOCIDAD: 4, DEFENSA: 2 }, color: '#ff5ad0',
     arm: 'BASTON', special: { name: 'NOVA', cost: 50 }, cmd: { name: 'PORTAL GEMELO', cost: 25 }, fatality: 'COLAPSO',
-    bio: 'DOBLE SALTO, BASTON LARGO Y PORTALES',
+    passive: { name: 'SIFON', text: 'SUS GOLPES ROBAN EL DOBLE DE ENERGIA' },
   },
   {
     id: 'bruta', name: 'BRUTA', title: 'COLOSO DE HIERRO', speed: 2.1, jump: 6.9, jumps: 1, hp: 125, pow: 1.35, atkSpeed: 0.85, reach: 1.15, blink: 80,
     stats: { FUERZA: 5, VELOCIDAD: 2, DEFENSA: 5 }, color: '#ff8a2a',
     arm: 'PUÑOS', special: { name: 'TERREMOTO', cost: 50 }, cmd: { name: 'GANCHO RINO', cost: 25 }, fatality: 'ROMPETIERRA',
-    bio: 'SI NO SE ROMPIO, NO LE PEGASTE BIEN',
+    passive: { name: 'REGENERACION', text: 'RECUPERA VIDA POCO A POCO' },
   },
 ];
 
@@ -41,12 +41,16 @@ export const MOVES = {
   dive: { dur: 90, on: 4, off: 90, dmg: 20, r: 24, y: 2, h: 32, kb: 2, up: -3, heavy: true },
 };
 
-// melee weapons found on the way: they break after a number of landed hits
+// Melee weapons found on the way. Each has one strength and one cost, and breaks with use.
+// katana: fast and makes the rival bleed. lanza: longest, strong at the tip, weak up close. mazo: huge damage and guard break, slow and short
 export const WEAPONS = {
-  katana: { name: 'KATANA', dmg: 1.4, reach: 1.35, spd: 1.2, kb: 1, uses: 40 },
-  lanza: { name: 'LANZA', dmg: 1.3, reach: 1.75, spd: 1, kb: 1.2, uses: 34 },
-  mazo: { name: 'MAZO', dmg: 1.9, reach: 1.3, spd: 0.82, kb: 1.6, uses: 26 },
+  katana: { name: 'KATANA', dmg: 1.15, reach: 1.25, spd: 1.3, kb: 0.9, uses: 44, bleed: 120 },
+  lanza: { name: 'LANZA', dmg: 1.45, close: 0.6, tip: 26, reach: 1.8, spd: 1, kb: 1.2, uses: 34, keep: 24 },
+  mazo: { name: 'MAZO', dmg: 2.1, reach: 1.05, spd: 0.68, kb: 1.8, uses: 26, smash: 3 },
 };
+// VOLT: bonus damage while the fury lasts (lost as soon as he is hurt)
+export const FURY = 300;
+export const furious = (h) => h.def.id === 'volt' && h.clean >= FURY;
 const BARE = { name: '', dmg: 1, reach: 1, spd: 1, kb: 1 };
 export const armOf = (h) => WEAPONS[h.weapon] ?? BARE;
 
@@ -56,7 +60,7 @@ export function makeHero(def, player, x, y) {
     hp: def.hp, maxHp: def.hp, lives: 3, energy: 50, score: 0, st: 'free', t: 0, clock: 0, inv: 90,
     ks: {}, pk: {}, tap: { dir: 0, at: -99 }, downAt: -99, fwdAt: -99, jumps: 0, coyote: 0, jumpBuf: 0, drop: 0, flip: 0,
     move: null, hitSet: new Set(), dash: false,
-    weapon: null, uses: 0, runT: 0, airN: 0, speedT: 0, armorT: 0, crit: 0, guardT: 0, combo: 0, comboT: 0, bestCombo: 0, fatalities: 0, blocks: 0,
+    weapon: null, uses: 0, runT: 0, airN: 0, speedT: 0, armorT: 0, crit: 0, guardT: 0, combo: 0, comboT: 0, bestCombo: 0, fatalities: 0, blocks: 0, clean: 0,
     safe: { x, y }, out: false, anim: 'idle', trail: [],
   };
 }
@@ -80,6 +84,10 @@ export function updateHero(h, input, g) {
   for (const n of ['inv', 'speedT', 'armorT', 'crit', 'drop', 'jumpBuf', 'flip']) if (h[n] > 0) h[n]--;
   if (h.comboT > 0 && --h.comboT === 0) h.combo = 0;
   h.energy = Math.min(100, h.energy + 0.05);
+  if (h.st !== 'dead') {
+    if (++h.clean === FURY && d.id === 'volt') { g.say('FURIA +10%', h, '#ffe14d'); g.sfx('power'); }
+    if (d.id === 'bruta' && h.clock % 45 === 0 && h.hp < h.maxHp) { h.hp++; if (h.clock % 90 === 0) g.fx({ k: 'heal', x: cx(h) + 8, y: h.y, color: '#5aff7a', life: 24 }); }
+  }
 
   const dir = (k.right ? 1 : 0) - (k.left ? 1 : 0);
   const press = p.right ? 1 : p.left ? -1 : 0;
@@ -184,6 +192,7 @@ export function updateHero(h, input, g) {
     else if (h.move === 'rush' || h.move === 'slide') { h.dash = false; h.vx = h.face * (h.move === 'slide' ? 4.6 : 4) * Math.max(0, 1 - h.t / 28); }
     else if (h.onGround) h.vx *= slip ? 0.97 : 0.8;
     if (t >= m.on && t < m.off) meleeBox(m);
+    if (p.fatality && t >= m.on && g.tryFatality(h)) return;
     if (p.punch) h.queued = 'punch'; if (p.heavy) h.queued = 'heavy';
     if (t >= m.off + 1 && h.queued && h.onGround && ['p1', 'p2', 'rush'].includes(h.move)) { // ground chain, heavy closes it at any point
       if (dir) h.face = dir;
@@ -204,7 +213,7 @@ export function updateHero(h, input, g) {
   function meleeBox(m) {
     const arm = armOf(h), r = m.r * d.reach * arm.reach, mid = h.y + h.h / 2, crit = h.crit > 0;
     const box = { x: h.face > 0 ? cx(h) - 4 : cx(h) - r + 4, y: mid - 12 + m.y, w: r, h: m.h };
-    const n = g.strike(h, box, { dmg: m.dmg * d.pow * arm.dmg * (crit ? 2 : 1), kb: m.kb * arm.kb, up: m.up ?? (h.onGround ? 0 : -2.4), heavy: m.heavy, kind: 'melee', crit });
+    const n = g.strike(h, box, { dmg: m.dmg * d.pow * arm.dmg * (crit ? 2 : 1), kb: m.kb * arm.kb, up: m.up ?? (h.onGround ? 0 : -2.4), heavy: m.heavy, kind: 'melee', crit, bleed: arm.bleed, smash: arm.smash, tip: arm.tip, close: arm.close });
     if (n && crit) h.crit = 0;
     if (n && h.move === 'air') h.vy = Math.min(h.vy, -2.4);
     if (n && h.weapon && --h.uses <= 0) { g.sfx('break'); g.say(arm.name + ' ROTA', h, '#c8d0f0'); g.burst(cx(h) + h.face * 14, mid, '#c8d0f0', 12, 3); h.weapon = null; h.uses = 0; }
@@ -214,7 +223,7 @@ export function updateHero(h, input, g) {
   function lunge() {
     let best = null, bd = 74;
     for (const e of g.foes) { const dx = (cx(e) - cx(h)) * h.face; if (!e.dead && !e.ghost && dx > 0 && dx < bd && Math.abs(cy(e) - cy(h)) < 40) { bd = dx; best = e; } }
-    if (best && h.onGround) h.vx = h.face * clamp((bd - best.w / 2 - 17) * 0.2, 0, 6);
+    if (best && h.onGround) h.vx = h.face * clamp((bd - best.w / 2 - 17 - (armOf(h).keep ?? 0)) * 0.2, 0, 6);
   }
 
   function slam() {
@@ -339,7 +348,7 @@ export function hurtHero(h, dmg, dir, g, o = {}) {
     return 'block';
   }
   dmg = Math.max(1, Math.round(dmg * g.dmgMul * (h.armorT > 0 ? 0.4 : 1) * (h.def.id === 'bruta' ? 0.9 : 1)));
-  h.hp -= dmg; h.combo = 0; h.dash = false; h.queued = false;
+  h.hp -= dmg; h.clean = 0; h.combo = 0; h.dash = false; h.queued = false;
   if (h.h !== HERO_H) setHeight(h, HERO_H);
   g.sfx('hurt'); g.shake(o.heavy ? 7 : 4); g.stop(4); g.burst(cx(h), cy(h), '#ff3355', 9, 2.6); g.popup(cx(h), h.y, '-' + dmg, '#ff5566');
   h.face = -dir;

@@ -24,12 +24,27 @@ El nivel 1 empieza con un entrenamiento guiado: 12 lecciones con sus teclas, una
 
 - **Bloqueo + → →**: teletransporte detrás del rival. El golpe siguiente es crítico (daño doble).
 - **Golpe x3**: combo que deja mareado al enemigo. Con **Fatality** lo rematas.
+- La **Fatality** necesita la barra de energía llena y la gasta entera. También ejecuta a cualquier enemigo herido con menos de 20 de vida, y a los jefes con 8% o menos en su última fase.
 - **↓ → + golpe**: técnica propia de cada luchador.
 - **Golpe, golpe, fuerte**: cierra el combo con un mazazo.
 - **Corriendo**: golpe embiste y sigue en combo; fuerte se desliza y eleva.
 - **↑ + golpe y salto**: gancho y combo aéreo. **Fuerte en el aire**: picada con onda de choque.
 - **↓ + golpe**: barrida.
 - **Bloqueo justo antes del impacto**: parry, devuelve los proyectiles.
+
+## Puntos fuertes
+
+| Luchador | Pasiva | Fatality |
+| --- | --- | --- |
+| VOLT | Furia: +10% de daño tras una ejecución o 5 s sin recibir daño; la pierde al ser herido | Sobrecarga |
+| RIN | Sifón: sus golpes dan el doble de energía | Colapso |
+| BRUTA | Regeneración: recupera vida poco a poco | Rompetierra |
+
+| Arma | A favor | En contra |
+| --- | --- | --- |
+| Katana | La más rápida; deja sangrando | Daño moderado |
+| Lanza | El mayor alcance; pega fuerte con la punta | Mucho menos daño de cerca |
+| Mazo | El doble de daño; destroza guardias | Lento y de poco alcance |
 
 ## Contenido
 

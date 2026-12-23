@@ -1,8 +1,9 @@
 // NEON FANG - draws a Game state: world, actors, effects and HUD. Reads the sim, never writes it.
 import { VIEW_W as W, VIEW_H as H, TILE, clamp, cx, cy } from '../sim/constants.js';
 import { hazardState } from '../sim/world.js';
-import { WEAPONS, MOVES, armOf } from '../sim/hero.js';
+import { WEAPONS, MOVES, FURY, furious, armOf } from '../sim/hero.js';
 import { bossLook } from '../sim/bosses.js';
+import { stage } from '../sim/fatality.js';
 import { tipFor } from '../sim/tutorial.js';
 import { shieldUp } from '../sim/enemies.js';
 import { Pix, cached, silhouette, mix } from './pix.js';
@@ -71,11 +72,13 @@ export class Renderer {
     c.save(); c.translate(-X, -Y);
     if (!cine) { this.hazards(g); this.movers(g); this.props(g); this.items(g); }
     if (g.tut && !cine) this.gate(g);
-    for (const s of g.spikes) this.spike(s);
+    if (!cine) for (const s of g.spikes) this.spike(s);
     for (const f of g.fxs) if (f.k === 'corpse') this.corpse(f);
-    for (const e of g.foes) if (!cine || e === cine.e) e.isBoss ? this.boss(e, g) : this.foe(e);
-    for (const h of g.heroes) if (!h.out && (!cine || h === cine.h)) this.hero(h, g);
-    for (const s of g.shots) this.shot(s);
+    if (cine) this.fatality(g); else {
+      for (const e of g.foes) { e.isBoss ? this.boss(e, g) : this.foe(e); if (g.executable(e)) this.prompt(e, g); }
+      for (const h of g.heroes) if (!h.out) this.hero(h, g);
+    }
+    if (!cine) for (const s of g.shots) this.shot(s);
     this.effects(g);
     for (const p of g.parts) this.rect(p.x, p.y, p.s, p.s, p.color === 'dust' ? (p.life > 10 ? '#fff4e0' : '#b8a8a0') : p.color);
     for (const p of g.pops) { c.globalAlpha = clamp((p.big ? 54 - p.t : 34 - p.t) / 10, 0, 1); text(c, p.s, clamp(p.x, X + 20, X + W - 20), Math.max(Y + 38, p.y - (p.big ? Math.min(12, p.t) : p.t * 0.6)), { al: 'c', c: p.color }); c.globalAlpha = 1; }
@@ -147,6 +150,30 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------------ actors
+  // key cap over a rival that can be executed right now
+  prompt(e, g) {
+    const x = cx(e), y = e.y - (e.dizzy > 0 ? 40 : 26) - (this.f % 20 < 10 ? 1 : 0), k = (LABELS[this.device] ?? LABELS.keyboard).fatality, w = k.length * 6 + 7;
+    const near = g.living().filter((h) => Math.abs(cx(h) - x) < 90); if (!near.length) return;
+    if (!near.some((h) => h.energy >= 100)) { const q = Math.max(...near.map((h) => h.energy)) / 100; this.rect(x - 11, y + 5, 22, 5, '#05020e'); this.rect(x - 10, y + 6, 20, 3, '#3a2c5c'); this.rect(x - 10, y + 6, 20 * q, 3, '#8a94a8'); return; } // bar still charging
+    this.rect(x - w / 2 - 1, y - 1, w + 2, 14, '#05020e'); this.rect(x - w / 2, y, w, 12, '#ff2a4a'); this.rect(x - w / 2, y, w, 1, '#ffb0b8'); text(this.ctx, k, x + 0.5, y + 4, { al: 'c', c: '#ffffff', o: null }); this.rect(x - 1, y + 13, 3, 2, '#ff2a4a');
+  }
+  // the three executions, see sim/fatality.js
+  fatality(g) {
+    const c = this.ctx, { h, e, t, near, foot } = g.cine, id = h.def.id, s = stage(id, t, near), X = cx(e), H = s.hero, F = s.foe, col = h.def.color;
+    const spr = e.isBoss ? { c: figure(bossLook(e), namedPose(t < 90 ? 'hurt' : 'dazed', t), t), ox: OX, oy: OY } : e.def.human ? { c: figure(e.kind, namedPose('hurt', 0), 0, e.kind === 'shield' ? 'none' : ''), ox: OX, oy: OY } : minion(e), v = e.flash > 0 ? silhouette(spr.c, '#ffffff') : spr.c;
+    if (s.crack) { for (let i = 0; i < 9; i++) { const d = i % 2 ? 1 : -1, l = (18 + i * 7) * s.crack; for (let q = 0; q < l; q += 2) this.rect(X + d * q, foot + 1 + Math.abs(Math.sin(q * 0.4 + i)) * 3 + i * 0.7, 2, 2, q % 6 ? '#0a0618' : '#ffb03a'); } this.glow(X, foot, 60, '#ff8a2a', 0.8); }
+    if (s.hole > 0) { const r = 24 * s.hole, y = foot - 60; this.glow(X, y, r * 3.4, col, 0.9); for (let i = 0; i < 26; i++) { const a = i * 0.242 + t * 0.16, q = r * (1.15 + (i % 3) * 0.25); this.rect(X + Math.cos(a) * q * 1.5, y + Math.sin(a) * q * 0.55, 3, 1, i % 2 ? col : '#ffffff'); } c.fillStyle = '#05000c'; c.beginPath(); c.arc(X, y, r * 0.8, 0, 7); c.fill(); this.ring(X, y, r * 0.82, 1.5, '#ffffff', 0.9); }
+    if (F.alpha > 0) {
+      const mid = e.h / 2; c.save(); c.globalAlpha = F.alpha; c.translate(Math.round(X + F.x), Math.round(foot + F.y - mid * (F.sy < 0.5 && id === 'bruta' ? 0.24 : 1))); c.rotate(F.rot); c.scale(F.sx * (e.def.fixed ? 1 : e.face), F.sy);
+      if (F.split) { const cutY = spr.oy - mid, w = v.width; c.drawImage(v, 0, 0, w, cutY, -spr.ox + F.split * 0.8, -spr.oy + mid + F.split * 0.25, w, cutY); c.drawImage(v, 0, cutY, w, v.height - cutY, -spr.ox - F.split * 0.3, -spr.oy + mid + cutY, w, v.height - cutY); } else c.drawImage(v, -spr.ox, -spr.oy + mid);
+      c.restore(); if (F.split) this.rect(X - 14, foot - mid, 28, 1, '#ffffff');
+    }
+    const face = h.face * H.face, hx = X + h.face * H.x, hy = (H.streak ? foot : h.y + h.h) + H.y, img = figure(id, namedPose(H.anim, H.at, h), t, h.weapon ?? '');
+    this.glow(hx, hy - 16, 46, col, 0.7);
+    if (H.streak) for (let i = 5; i > 0; i--) this.sprite(silhouette(img, col), hx - face * i * 11, hy, OX, OY, face, 0.55 - i * 0.09);
+    if (id === 'bruta' && t > 82 && t < 97) for (let i = 0; i < 8; i++) this.rect(X - 26 + i * 7, hy - 66 - (i * 17 + t * 9) % 40, 2, 34, i % 2 ? '#ffffff' : col);
+    this.sprite(img, hx, hy, OX, OY, face);
+  }
   shadow(e) { const f = this.world.floorBelow(cx(e), e.y + e.h - 4); if (f === null) return; const k = clamp(1 - (f - e.y - e.h) / 90, 0.2, 1), w = (e.w / 2 + 4) * k; this.ctx.globalAlpha = 0.3 * k; this.rect(cx(e) - w, f - 1, w * 2, 2, '#000010'); this.rect(cx(e) - w * 0.7, f + 1, w * 1.4, 1, '#000010'); this.ctx.globalAlpha = 1; }
   hero(h, g) {
     const c = this.ctx, col = h.def.color, x = cx(h), y = h.y + h.h, img = figure(h.def.id, heroPose(h), h.clock, h.weapon ?? '');
@@ -168,9 +195,9 @@ export class Renderer {
   }
   trail(h, x, y, col) {
     const c = this.ctx, arm = armOf(h);
-    const atk = h.st === 'atk' ? h.move : h.st === 'fatal' && h.t > 28 && h.t < 100 ? 'p3' : null;
+    const atk = h.st === 'atk' ? h.move : null;
     if (atk) {
-      const m = MOVES[atk], t = h.t * h.def.atkSpeed * arm.spd, k = h.st === 'fatal' ? (h.t % 9) / 9 : (t - m.on + 1) / (m.off - m.on + 3);
+      const m = MOVES[atk], t = h.t * h.def.atkSpeed * arm.spd, k = (t - m.on + 1) / (m.off - m.on + 3);
       if (k > 0 && k <= 1.2) { const cc = h.crit > 0 ? '#ffe14d' : col, a = clamp(1.3 - k, 0, 0.95), r = m.r * h.def.reach * arm.reach, e = clamp(k * 1.7, 0.1, 1), my = y - h.h / 2;
         if (atk === 'dive') { if (h.t > 6) { this.glow(x, y, 26, cc, 0.8); for (let i = 0; i < 4; i++) this.rect(x - 9 + i * 6, y - 52 + (h.t * 7 + i * 13) % 22, 1, 20, i % 2 ? '#ffffff' : cc); } } else if (atk === 'slide') { for (let i = 0; i < 5; i++) this.rect(x - h.face * (14 + i * 7), y - 3 - i * 3, 12, 1, i % 2 ? '#ffffff' : cc); this.swoosh(x, y - 9, h.face, r + 2, 1, 1 - e * 1.8, 6, cc, a); } else if (atk === 'hv') this.swoosh(x, my, h.face, r + 8, -2.2, -2.2 + e * 3.3, 14, cc, a); else if (atk === 'up') this.swoosh(x - h.face * 2, my, h.face, r + 8, 1.2, 1.2 - e * 3, 8, cc, a); else if (atk === 'low') this.swoosh(x, my + 5, h.face, r, 2, 2 - e * 2.1, 6, cc, a); else if (atk === 'air') this.swoosh(x, my, h.face, r + 4, -1.6, -1.6 + e * 2.9, 9, cc, a); else if (atk === 'p2') this.swoosh(x, my - 1, h.face, r + 2, 1.1, 1.1 - e * 2.1, 6, cc, a); else if (atk === 'p1') this.swoosh(x, my - 2, h.face, r + 1, -1, -1 + e * 1.7, 5, cc, a); else this.swoosh(x, my, h.face, r + 6, -1.9, -1.9 + e * 3, 10, cc, a); }
     }
@@ -188,7 +215,7 @@ export class Renderer {
     if (tel) text(this.ctx, '!', x - 2, y - e.h - 16 - (e.t % 8 < 4 ? 1 : 0), { c: '#ff4a4a' });
     
     if (e.dizzy > 0) this.dizzy(x, y - e.h - 8);
-    else if (e.hp < e.maxHp) { this.rect(x - 9, y - e.h - 9, 18, 3, '#0a0618'); this.rect(x - 8, y - e.h - 8, 16 * clamp(e.hp / e.maxHp, 0, 1), 1, '#ff5a5a'); }
+    else if (e.hp < e.maxHp) { this.rect(x - 9, y - e.h - 9, 18, 3, '#0a0618'); this.rect(x - 8, y - e.h - 8, 16 * clamp(e.hp / e.maxHp, 0, 1), 1, e.hp < 20 && this.f % 8 < 4 ? '#ffffff' : '#ff5a5a'); }
   }
   dizzy(x, y) { for (let i = 0; i < 3; i++) { const a = this.f * 0.12 + i * 2.1; this.rect(x + Math.cos(a) * 11 - 1, y + Math.sin(a) * 3 - 1, 3, 1, '#ffe14d'); this.rect(x + Math.cos(a) * 11, y + Math.sin(a) * 3 - 2, 1, 3, '#ffe14d'); } if (this.f % 24 < 16 && !this.cine) text(this.ctx, '¡REMATALO!', x, y - 13, { al: 'c', c: '#ff4a6a' }); }
   boss(b, g) {
@@ -286,10 +313,11 @@ export class Renderer {
     const bx = rtl ? W - 36 - 92 : 37, col = h.hp / h.maxHp > 0.5 ? '#4adf6a' : h.hp / h.maxHp > 0.25 ? '#ffc83a' : this.f % 16 < 8 ? '#ff3a4a' : '#ff8a8a', al = rtl ? 'r' : 'l', tx = rtl ? W - 36 : 37;
     text(c, h.def.name, tx, 7, { al, c: h.def.color }); text(c, '♥X' + Math.max(0, h.lives), rtl ? bx : bx + 92, 7, { al: rtl ? 'l' : 'r', c: '#ff6a8a' });
     this.bar(bx, 15, 92, 6, h.hp / h.maxHp, col, this.ghost[i], rtl); this.bar(bx, 24, 72, 3, h.energy / 100, h.energy >= 50 ? h.def.color : '#6a7aa8', 0, rtl); this.rect(rtl ? bx + 92 - 37 : bx + 36, 23, 1, 5, '#ffffff');
-    if (h.energy >= 50 && this.f % 40 < 26) text(c, 'SP', rtl ? bx + 6 : bx + 78, 23, { c: '#ffe14d' });
+    if (h.energy >= 50 && this.f % 40 < 26) text(c, h.energy >= 100 ? 'MAX' : 'SP', rtl ? bx + 6 : bx + 78, 23, { c: '#ffe14d' });
     text(c, h.weapon ? WEAPONS[h.weapon].name + ' ' + h.uses : h.def.arm, rtl ? W - 6 : 6, 37, { al, c: h.weapon ? '#ffb03a' : '#c8d0f0' });
+    { const pn = { volt: 'FURIA', rin: 'SIFON', bruta: 'REGEN' }[h.def.id], on = h.def.id === 'volt' ? furious(h) : h.def.id === 'bruta' ? h.hp < h.maxHp : true, k = h.def.id === 'volt' ? Math.min(1, h.clean / FURY) : 1; text(c, pn, rtl ? W - 6 : 6, 47, { al, c: on ? (this.f % 40 < 20 && h.def.id !== 'rin' ? '#ffffff' : '#5affb0') : '#6a5a9a' }); this.rect(rtl ? W - 6 - 29 * k : 6, 54, 29 * k, 1, on ? '#5affb0' : '#6a5a9a'); }
     let q = 0; for (const [n, cc, s] of [['speedT', '#ffe14d', 'VEL'], ['armorT', '#7fffd0', 'ESC']]) if (h[n] > 0) { text(c, s, x + d * (62 + q), 37, { al, c: cc }); this.rect(rtl ? x - 62 - q - 17 : x + 62 + q, 45, 17 * h[n] / 720, 1, cc); q += 24; }
-    if (h.combo > 2) { const s = h.comboT > 94 ? 3 : 2, yy = 58; text(c, String(h.combo), rtl ? W - 8 : 8, yy, { al, sc: s, grad: ['#fff0a0', '#ff6a2a'] }); text(c, h.combo > 14 ? 'IMPARABLE' : h.combo > 8 ? 'BRUTAL' : 'GOLPES', rtl ? W - 8 : 8, yy + 17, { al, c: '#ffe14d' }); this.rect(rtl ? W - 8 - 40 * h.comboT / 100 : 8, yy + 26, 40 * h.comboT / 100, 1, '#ffe14d'); }
+    if (h.combo > 2) { const s = h.comboT > 94 ? 3 : 2, yy = 62; text(c, String(h.combo), rtl ? W - 8 : 8, yy, { al, sc: s, grad: ['#fff0a0', '#ff6a2a'] }); text(c, h.combo > 14 ? 'IMPARABLE' : h.combo > 8 ? 'BRUTAL' : 'GOLPES', rtl ? W - 8 : 8, yy + 17, { al, c: '#ffe14d' }); this.rect(rtl ? W - 8 - 40 * h.comboT / 100 : 8, yy + 26, 40 * h.comboT / 100, 1, '#ffe14d'); }
   }
   hud(g, frame) {
     const c = this.ctx; g.heroes.forEach((h, i) => { if (!h.out) this.heroHud(h, g, i); });
@@ -348,6 +376,6 @@ export class Renderer {
   fatalityOverlay(g) {
     const { t, h } = g.cine, c = this.ctx, b = Math.min(22, t); this.rect(0, 0, W, b, '#000000'); this.rect(0, H - b, W, b, '#000000');
     if (t > 8 && t < 98) text(c, h.def.fatality, W / 2, H - 14, { al: 'c', c: h.def.color });
-    if (t > 106) { const k = clamp((t - 106) / 8, 0, 1), sc = 5; c.save(); c.translate(W / 2 + (Math.random() - 0.5) * (1 - k) * 12, 54); c.scale(2 - k, 2 - k); text(c, 'FATALITY', 0, -10, { al: 'c', sc, grad: ['#ff6a5a', '#a80a2a'], o: '#1a0008' }); c.restore(); }
+    if (t > 110) { const k = clamp((t - 110) / 8, 0, 1), sc = 5; c.save(); c.translate(W / 2 + (Math.random() - 0.5) * (1 - k) * 12, 54); c.scale(2 - k, 2 - k); text(c, 'FATALITY', 0, -10, { al: 'c', sc, grad: ['#ff6a5a', '#a80a2a'], o: '#1a0008' }); c.restore(); }
   }
 }

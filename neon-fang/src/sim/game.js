@@ -2,8 +2,9 @@
 import { VIEW_W, VIEW_H, LEVEL_H, clamp, sign, overlap, cx, cy, makeRng } from './constants.js';
 import { World, hazardState } from './world.js';
 import { LEVELS } from './levels.js';
-import { HEROES, WEAPONS, makeHero, updateHero, hurtHero, HERO_H } from './hero.js';
+import { HEROES, WEAPONS, FURY, furious, makeHero, updateHero, hurtHero, HERO_H } from './hero.js';
 import { makeEnemy, updateEnemy, shieldUp } from './enemies.js';
+import { IMPACT, CINE } from './fatality.js';
 import { Tutorial } from './tutorial.js';
 import { makeBoss, updateBoss, bossPhase, bossHurt } from './bosses.js';
 
@@ -87,7 +88,7 @@ export class Game {
   // hero attack volume against foes and props; returns number of new hits
   strike(h, box, o) {
     let n = 0;
-    for (const e of this.foes) if (!e.dead && !e.ghost && !h.hitSet.has(e) && (overlap(box, e) || this.segHit(e, box))) { h.hitSet.add(e); if (this.hitFoe(e, { ...o, dir: sign(cx(e) - cx(h)) || h.face }, h)) n++; }
+    for (const e of this.foes) if (!e.dead && !e.ghost && !h.hitSet.has(e) && (overlap(box, e) || this.segHit(e, box))) { h.hitSet.add(e); const gap = Math.abs(cx(e) - cx(h)) - e.w / 2, near = o.tip && gap < o.tip; if (this.hitFoe(e, { ...o, dmg: near ? (o.dmg * o.close) / 1.45 : o.dmg, note: o.tip ? (near ? '#8a94a8' : '#ffb03a') : null, dir: sign(cx(e) - cx(h)) || h.face }, h)) n++; }
     for (const p of this.props) if (p.hp > 0 && !h.hitSet.has(p) && overlap(box, p)) { h.hitSet.add(p); this.hitProp(p, o.dmg, h); }
     for (const s of this.shots) if (!s.friendly && s.hp && overlap(box, { x: s.x - 5, y: s.y - 5, w: 10, h: 10 })) { s.life = 0; this.explode(s.x, s.y, 0, 0, true); }
     return n;
@@ -100,28 +101,30 @@ export class Game {
 
   hitFoe(e, o, h) {
     if (e.dead || e.ghost || e.intro > 0 || e.morph > 0 || this.cine) return false;
-    if (e.isBoss && e.dizzy > 0) { this.fx({ k: 'spark', x: cx(e), y: cy(e), color: '#ffffff', life: 8 }); return false; }
+    if (e.isBoss && e.dizzy > 0) { // last chance to fill the bar for the execution
+      if (h && o.kind === 'melee') { h.energy = Math.min(100, h.energy + (h.def.id === 'rin' ? 20 : 10)); this.sfx('hit'); }
+      this.fx({ k: 'spark', x: cx(e), y: cy(e), color: '#ffffff', life: 8 }); return false; }
     const x = clamp(cx(h ?? e) + (o.dir ?? 1) * 18, e.x, e.x + e.w), y = clamp(o.y ?? cy(h ?? e) - 2, e.y + 4, e.y + e.h - 4);
     if (!e.isBoss && shieldUp(e) && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
-      e.guard -= o.heavy ? 30 : 6; e.vx = (o.dir ?? 1) * 1.2;
+      e.guard -= (o.heavy ? 30 : 6) * (o.smash ?? 1); e.vx = (o.dir ?? 1) * 1.2;
       this.fx({ k: 'spark', x, y, color: '#7fe8ff', life: 8 });
       if (e.guard <= 0) { this.sfx('break'); this.burst(cx(e), cy(e), '#7fe8ff', 14, 3); e.stun = 60; this.popup(cx(e), e.y, 'GUARDIA ROTA', '#7fe8ff'); } else this.sfx('block');
       return true;
     }
-    let dmg = Math.max(1, Math.round(o.dmg * (e.dizzy > 0 ? 1.5 : 1)));
+    let dmg = Math.max(1, Math.round(o.dmg * (e.dizzy > 0 ? 1.5 : 1) * (h && furious(h) ? 1.1 : 1)));
     // boss guard: attack from behind, break it with heavy hits, or use a special
     if (e.isBoss && e.s === 'guard' && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
-      e.blocked = (e.blocked ?? 0) + (o.heavy ? 3 : 1); e.vx = (o.dir ?? 1) * 1.6; e.hp = Math.max(1, e.hp - Math.ceil(dmg * 0.12)); this.fx({ k: 'spark', x, y, color: '#ffffff', life: 8 });
+      e.blocked = (e.blocked ?? 0) + (o.heavy ? 3 : 1) * (o.smash ?? 1); e.vx = (o.dir ?? 1) * 1.6; e.hp = Math.max(1, e.hp - Math.ceil(dmg * 0.12)); this.fx({ k: 'spark', x, y, color: '#ffffff', life: 8 });
       if (e.blocked > 4) { this.sfx('break'); this.popup(cx(e), e.y, 'GUARDIA ROTA', '#ffe14d', true); e.next(); e.stun = 60; e.blocked = 0; } else this.sfx('block');
       return true;
     }
-    e.hp -= dmg; e.flash = 5;
+    e.hp -= dmg; e.flash = 5; if (o.bleed) e.bleed = o.bleed;
     this.fx({ k: 'hit', x, y, color: h?.def.color ?? '#ffffff', life: o.heavy ? 14 : 9, big: o.heavy });
     this.burst(x, y, '#ffe9a0', o.heavy ? 9 : 4, o.heavy ? 3.4 : 2.2);
-    this.popup(cx(e) + this.rand(-5, 5), e.y - 2, (o.crit ? 'CRITICO ' : '') + dmg, o.crit ? '#ffe14d' : '#ffffff');
+    this.popup(cx(e) + this.rand(-5, 5), e.y - 2, (o.crit ? 'CRITICO ' : '') + dmg, o.crit ? '#ffe14d' : o.note ?? '#ffffff');
     this.sfx(o.kind === 'melee' ? (o.heavy ? 'hit2' : 'hit') : 'ehit');
     if (o.kind !== 'shot') { this.stop(o.heavy ? 6 : 3); if (o.heavy) this.shake(4); }
-    if (h) { h.combo++; h.comboT = 100; h.bestCombo = Math.max(h.bestCombo, h.combo); h.energy = Math.min(100, h.energy + (o.kind === 'special' ? 0 : o.kind === 'melee' ? 5 : 1.6)); h.score += 10 * Math.min(10, h.combo); }
+    if (h) { h.combo++; h.comboT = 100; h.bestCombo = Math.max(h.bestCombo, h.combo); h.energy = Math.min(100, h.energy + (o.kind === 'special' ? 0 : o.kind === 'melee' ? 8 : 3) * (h.def.id === 'rin' ? 2 : 1)); h.score += 10 * Math.min(10, h.combo); }
 
     if (e.isBoss) {
       if (e.hp <= 0 && (e.def.phases ?? 1) === e.phase) { this.finishBoss(e); return true; }
@@ -147,7 +150,7 @@ export class Game {
     b.hp = 1; b.dizzy = 300; b.next(); b.stun = 0; b.vx = 0;
     for (const s of this.shots) if (!s.friendly) s.life = 0;
     for (const e of this.foes) if (e !== b && !e.dead) this.killFoe(e);
-    this.spikes = []; this.stop(24); this.flash('#ffffff', 10); this.shake(16); this.sfx('phase'); this.banner('¡REMATALO!', 'PULSA FATALITY CERCA DEL JEFE');
+    this.spikes = []; this.stop(24); this.flash('#ffffff', 10); this.shake(16); this.sfx('phase'); this.banner('¡REMATALO!', this.living().some((h) => h.energy >= 100) ? 'PULSA FATALITY CERCA DEL JEFE' : 'GOLPEALO PARA LLENAR LA BARRA Y EJECUTALO');
     this.on('music', 'finish');
   }
 
@@ -163,36 +166,48 @@ export class Game {
       this.on('music', 'clear');
     } else {
       this.explode(cx(e), cy(e), 0, 0, true);
-      if (e.def.human) this.fx({ k: 'corpse', x: cx(e), y: e.y + e.h, vx: (h ? sign(cx(e) - cx(h)) : 1) * 2.2, vy: -3.6, foe: e, life: 40 });
+      if (e.def.human && !e.fatal) this.fx({ k: 'corpse', x: cx(e), y: e.y + e.h, vx: (h ? sign(cx(e) - cx(h)) : 1) * 2.2, vy: -3.6, foe: e, life: 40 });
       if (this.rng() < 0.09) this.items.push({ kind: this.rng() < 0.5 ? 'energy' : 'heart', x: cx(e), y: e.y, vy: -3, t: 0 });
     }
   }
 
+  // dizzy rivals, or anyone nearly beaten: under 20 health, or under 8% for a boss in its last phase
+  executable(e) {
+    if (e.dead || e.ghost || e.intro > 0 || e.morph > 0) return false;
+    if (e.dizzy > 0) return true;
+    return e.isBoss ? e.phase === (e.def.phases ?? 1) && e.hp <= e.maxHp * 0.08 : e.hp < 20 && e.hp < e.maxHp;
+  }
   tryFatality(h) {
     let best = null, bd = 64;
-    for (const e of this.foes) { const d = Math.max(0, Math.abs(cx(e) - cx(h)) - e.w / 2); if (!e.dead && e.dizzy > 0 && d < bd && (Math.abs(cy(e) - cy(h)) < 60 || e.isBoss)) { bd = d; best = e; } }
+    for (const e of this.foes) { const d = Math.max(0, Math.abs(cx(e) - cx(h)) - e.w / 2); if (this.executable(e) && d < bd && (Math.abs(cy(e) - cy(h)) < 60 || e.isBoss)) { bd = d; best = e; } }
     if (!best) return false;
+    if (h.energy < 100) { this.sfx('deny'); if (h.pk.fatality) this.say('BARRA INCOMPLETA', h, '#8a94a8'); return false; }
+    h.energy = 0; // an execution costs the whole bar
     const e = best;
     h.face = sign(cx(e) - cx(h)) || h.face; h.st = 'fatal'; h.t = 0; h.vx = 0; h.vy = 0; h.anim = 'fatal';
-    this.cine = { h, e, t: 0, dur: 150 };
+    this.cine = { h, e, t: 0, near: e.w / 2 + 22, foot: e.y + e.h };
+    e.lash = null; e.hands = null; for (const s of this.shots) if (!s.friendly) s.life = 0;
     this.sfx('fatality'); this.on('fatality', { hero: h.def.id });
     return true;
   }
 
-  updateCine() {
-    const c = this.cine; c.t++; c.h.t++; c.h.clock++;
-    const { h, e } = c, id = h.def.id;
-    if (c.t < 28) { const tx = cx(e) - h.face * (e.w / 2 + 22) - h.w / 2; if (!this.world.boxSolid({ x: tx, y: h.y, w: h.w, h: h.h - 1 })) h.x += (tx - h.x) * 0.2; }
-    if (c.t > 30 && c.t < 96 && c.t % (id === 'bruta' ? 16 : id === 'rin' ? 9 : 6) === 0) {
-      this.sfx(id === 'bruta' ? 'hit2' : 'hit'); this.shake(id === 'bruta' ? 9 : 4);
-      const x = cx(e) + this.rand(-e.w / 2, e.w / 2), y = cy(e) + this.rand(-e.h / 2.4, e.h / 2.4);
-      this.fx({ k: id === 'volt' ? 'slash' : 'hit', x, y, a: this.rand(0, 6.28), color: h.def.color, life: 16, big: true }); this.burst(x, y, h.def.color, 8, 3); e.flash = 4;
+  stepCine() {
+    const c = this.cine; c.t++; c.h.clock++; if (c.e.flash > 0) c.e.flash--;
+    const { h, e, t } = c, id = h.def.id, col = h.def.color, X = cx(e), Y = cy(e);
+    if (t < 20) { const tx = X - h.face * c.near - h.w / 2; if (!this.world.boxSolid({ x: tx, y: h.y, w: h.w, h: h.h - 1 })) h.x += (tx - h.x) * 0.25; }
+    if (id === 'volt' && t >= 24 && t < 90 && (t - 24) % 11 === 5) { this.sfx('hit'); this.sfx('dash'); this.shake(4); e.flash = 4; this.fx({ k: 'slash', x: X, y: Y, a: this.rand(-0.9, 0.9), color: col, life: 14 }); this.burst(X, Y, col, 8, 3); }
+    if (id === 'rin') { if (t === 16) this.sfx('beam'); if (t > 20 && t < 104 && t % 4 === 0) { const a = this.rand(0, 6.28); this.parts.push({ x: X + Math.cos(a) * 46, y: c.foot - 60 + Math.sin(a) * 40, vx: -Math.cos(a) * 2.6, vy: -Math.sin(a) * 2.3, g: 0, color: t % 8 ? col : '#ffffff', life: 17, s: 2 }); } if (t === 60 || t === 82) this.sfx('blink'); }
+    if (id === 'bruta') { if (t === 20) { this.sfx('hit2'); this.stop(0); this.shake(10); e.flash = 6; this.fx({ k: 'hit', x: X, y: Y, color: col, life: 16, big: true }); this.dust(X, c.foot, 10); } if (t === 48) { this.sfx('hit'); this.shake(4); } if (t === 82) this.sfx('dash'); }
+    if (t === IMPACT[id]) {
+      this.flash('#ffffff', 14); this.shake(24); this.sfx('boom'); this.sfx('fatal2');
+      const y = id === 'rin' ? c.foot - 60 : id === 'bruta' ? c.foot : Y;
+      this.fx({ k: 'nova', x: X, y, color: col, life: 40, r: id === 'volt' ? 120 : 180 }); this.burst(X, y, col, 60, 6); this.burst(X, y, id === 'bruta' ? '#c8a070' : '#ff3355', 40, 5); if (id === 'bruta') this.dust(X, y, 30);
+      if (id === 'volt') for (const a of [0.6, -0.6, 0]) this.fx({ k: 'slash', x: X, y: Y, a, color: col, life: 22 });
     }
-    if (c.t === 104) { this.flash('#ffffff', 14); this.shake(22); this.sfx('boom'); this.sfx('fatal2'); this.fx({ k: 'nova', x: cx(e), y: cy(e), color: h.def.color, life: 44, r: 180 }); this.burst(cx(e), cy(e), h.def.color, 60, 6); this.burst(cx(e), cy(e), '#ff3355', 40, 5); c.done = true; }
     this.updateFx();
-    if (c.t >= c.dur) {
-      this.cine = null; h.st = 'free'; h.t = 0; h.inv = 50; h.fatalities++; this.levelFat++; h.score += e.isBoss ? 5000 : 1000; h.energy = Math.min(100, h.energy + 40); h.hp = Math.min(h.maxHp, h.hp + 15);
-      e.fatal = true; this.popup(cx(h), h.y - 14, e.isBoss ? '+5000' : '+1000', '#ffe14d', true); this.killFoe(e, h);
+    if (t >= CINE) {
+      this.cine = null; h.st = 'free'; h.t = 0; h.inv = 50; h.fatalities++; this.levelFat++; h.score += e.isBoss ? 5000 : 1000; h.hp = Math.min(h.maxHp, h.hp + 8); h.clean = Math.max(h.clean, FURY);
+      e.fatal = true; this.popup(cx(h), h.y - 14, e.isBoss ? '+5000' : '+1000', '#ffe14d', true); if (h.def.id === 'volt') this.say('FURIA +10%', h, '#ffe14d'); this.killFoe(e, h); this.foes = this.foes.filter((f) => f !== e);
     }
   }
 
@@ -222,7 +237,7 @@ export class Game {
     if (this.shakeT > 0) this.shakeT--;
     if (this.flashT > 0) this.flashT--;
     if (this.bannerT > 0) this.bannerT--;
-    if (this.cine) { this.updateCine(); return; }
+    if (this.cine) { this.stepCine(); if (this.cine && !this.cine.e.isBoss && this.cine.t % 3 === 0) this.stepCine(); return; } // regular foes play faster
     if (this.hitstop > 0) { this.hitstop--; // keep presses made during the freeze
       this.heroes.forEach((h, i) => { const inp = inputs[i] ?? {}; if (inp.punch && !h.ks.punch && h.st === 'atk') h.queued = true; }); return; }
     this.time++; this.phaseT++;
@@ -237,6 +252,9 @@ export class Game {
     });
     this.updateCam();
     this.spawnNear();
+    for (const e of this.foes) if (e.bleed > 0 && !e.dead && !e.dizzy && --e.bleed % 20 === 0) { // katana cuts keep hurting but never kill
+      e.hp = Math.max(1, e.hp - 2); this.burst(cx(e), cy(e), '#ff2a4a', 4, 1.4); this.popup(cx(e) + 8, e.y + 4, '2', '#ff5a6a'); if (e.isBoss) bossPhase(e, this);
+    }
     for (const e of this.foes) if (!e.dead && this.phase !== 'intro') { e.isBoss ? updateBoss(e, this) : updateEnemy(e, this); if (e.y > LEVEL_H + 40) e.dead = true; }
     this.pushBodies();
     this.foes = this.foes.filter((e) => !e.dead || this.cine?.e === e);
@@ -298,7 +316,7 @@ export class Game {
 
   pitfall(h, liquid) {
     this.burst(cx(h), Math.min(h.y, LEVEL_H - 20), liquid ? '#ff8030' : '#ffffff', 18, 3); this.sfx('hurt'); this.shake(6);
-    h.hp -= Math.round(25 * this.dmgMul);
+    h.hp -= Math.round(25 * this.dmgMul); h.clean = 0;
     h.x = h.safe.x; h.y = h.safe.y - h.h; h.vx = 0; h.vy = 0; h.ride = null; h.dash = false; h.trail = []; h.inv = 80;
     if (h.hp <= 0) { h.hp = 0; h.st = 'dead'; h.t = 0; this.sfx('death'); } else { h.st = 'free'; h.t = 0; }
   }

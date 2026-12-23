@@ -11,7 +11,7 @@ export function makeBot() {
     if (h.out || h.st === 'dead') return (last = k);
     const foot = h.y + h.h, dir = 1;
     const foe = g.nearestFoe(h, 230);
-    const dizzy = g.foes.find((e) => e.dizzy > 0 && Math.abs(cx(e) - cx(h)) < (e.isBoss ? 400 : 90));
+    const dizzy = h.energy >= 100 && g.foes.find((e) => g.executable(e) && (e.dizzy || Math.abs(cx(e) - cx(h)) - e.w / 2 < 56) && Math.abs(cy(e) - cy(h)) < 58 && Math.abs(cx(e) - cx(h)) < (e.isBoss ? 400 : 90));
     const boss = g.boss && !g.boss.dead;
     if (dizzy) {
       const dx = cx(dizzy) - cx(h);

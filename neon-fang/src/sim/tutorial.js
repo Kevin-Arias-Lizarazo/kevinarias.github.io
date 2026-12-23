@@ -17,21 +17,21 @@ export const LESSONS = [
   { id: 'blink', name: 'TELETRANSPORTE', keys: ['hold', 'block', '+', 'fwd', 'fwd'], text: 'APARECES DETRAS. EL PROXIMO GOLPE HACE DOBLE DAÑO', pose: 'blink', done: (h) => h.st === 'blink' },
   { id: 'special', name: 'ATAQUE ESPECIAL', keys: ['special'], text: 'GASTA MEDIA BARRA DE ENERGIA (SP)', pose: 'special', done: (h) => h.st === 'special' },
   { id: 'cmd', name: 'TECNICA SECRETA', keys: ['down', '>', 'fwd', '>', 'punch'], text: 'UNA TECLA TRAS OTRA, EN ORDEN Y RAPIDO', pose: 'cmd', done: (h) => h.st === 'cmd' },
-  { id: 'fatality', name: 'FATALITY', keys: ['fatality'], text: 'CUANDO EL RIVAL ESTE MAREADO, ACERCATE Y REMATALO', pose: 'fatal', dizzy: true, done: (h, m) => h.fatalities > m.fatalities },
+  { id: 'fatality', name: 'FATALITY', keys: ['fatality'], text: 'MAREADO O CON -20 DE VIDA. PIDE LA BARRA LLENA', pose: 'fatal', dizzy: true, done: (h, m) => h.fatalities > m.fatalities },
 ];
 const byId = (id) => LESSONS.find((l) => l.id === id);
 
 // reminders shown after the training room, chosen by what is happening on screen
 const TIPS = {
-  weapon: { id: 'weapon', name: 'ARMAS', keys: ['punch'], text: 'KATANA, LANZA Y MAZO PEGAN MAS, PERO SE ROMPEN', pose: 'p1' },
+  weapon: { id: 'weapon', name: 'ARMAS', keys: ['punch'], text: 'KATANA: SANGRADO. LANZA: ALCANCE. MAZO: DAÑO', pose: 'p1' },
   slide: { id: 'slide', name: 'DESLIZAMIENTO', keys: ['hold', 'right', '+', 'heavy'], text: 'CORRIENDO, GOLPE FUERTE PASA POR ABAJO Y LEVANTA', pose: 'slide' },
   dive: { id: 'dive', name: 'PICADA', keys: ['jump', '>', 'heavy'], text: 'EN EL AIRE, CAE CON ONDA DE CHOQUE', pose: 'dive' },
   guard: { ...byId('blink'), id: 'guard', name: '¡ESTA BLOQUEANDO!', text: 'APARECE A SU ESPALDA O USA GOLPE FUERTE' },
-  finish: { ...byId('fatality'), id: 'finish', name: '¡REMATALO!', text: 'ESTA MAREADO: ACERCATE Y PULSA FATALITY' },
+  finish: { ...byId('fatality'), id: 'finish', name: '¡REMATALO!', text: 'SIN DEFENSA: ACERCATE Y EJECUTALO' },
 };
 export function tipFor(g) {
   const h = g.living()[0]; if (!h || g.phase !== 'play') return null;
-  if (g.foes.some((e) => e.dizzy > 0 && Math.abs(cx(e) - cx(h)) < 130)) return TIPS.finish;
+  if (h.energy >= 100 && g.foes.some((e) => g.executable(e) && Math.abs(cx(e) - cx(h)) < 130)) return TIPS.finish;
   if (g.boss) return g.boss.s === 'guard' ? TIPS.guard : null;
   const c = cx(h) / 16;
   return c < 23 ? null : c < 37 ? TIPS.slide : c < 50 ? TIPS.weapon : c > 62 && c < 74 ? TIPS.dive : null;

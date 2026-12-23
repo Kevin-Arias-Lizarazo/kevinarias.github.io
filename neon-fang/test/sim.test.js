@@ -9,6 +9,7 @@ import { hazardState } from '../src/sim/world.js';
 import { cx } from '../src/sim/constants.js';
 import { Save } from '../src/core/save.js';
 import { play } from './bot.js';
+import { stage } from '../src/sim/fatality.js';
 import { LESSONS } from '../src/sim/tutorial.js';
 
 // flat, empty stage with controls enabled
@@ -36,7 +37,7 @@ test('three-hit chain leaves a humanoid dizzy and the fatality finishes it', () 
   const g = arena(), h = g.heroes[0], e = foe(g, 'grunt', 24, { hp: 30, maxHp: 30 });
   for (let i = 0; i < 90 && !e.dizzy; i++) g.update([{ punch: i % 6 === 0 }]);
   assert.ok(e.dizzy > 0, 'finisher opens the fatality window'); assert.equal(e.dead, false);
-  const s = h.score; run(g, 30); g.update([{ fatality: true }]); assert.ok(g.cine, 'cinematic starts');
+  const s = h.score; run(g, 30); h.energy = 100; g.update([{ fatality: true }]); assert.ok(g.cine, 'cinematic starts');
   run(g, 160); assert.equal(e.dead, true); assert.equal(h.fatalities, 1); assert.ok(h.score >= s + 1000);
 });
 
@@ -92,10 +93,10 @@ test('power-ups: life, speed, armour, energy, health', () => {
   hurtHero(h, 10, 1, g); assert.equal(h.hp, 86, 'armour cuts 60%');
 });
 
-test('S11: every weapon is melee, hits harder and further, then breaks', () => {
+test('S11: every weapon is melee, hits harder, then breaks', () => {
   const reachOf = (w) => { for (let dx = 70; dx > 10; dx--) { const g = arena(), e = foe(g, 'turret', dx); if (w) g.pick(g.heroes[0], w); g.heroes[0].h; g.update([{ down: true }]); run(g, 2, { down: true }); g.update([{ down: true, punch: true }]); run(g, 14, { down: true }); if (e.hp < e.maxHp) return dx; } return 0; };
-  const bare = reachOf(null); for (const k in WEAPONS) assert.ok(reachOf(k) > bare, k);
-  for (const k in WEAPONS) { const g = arena(), h = g.heroes[0], e = foe(g, 'turret', 24, { hp: 900, maxHp: 900 }); g.pick(h, k); h.uses = 1; g.update([{ punch: true }]); run(g, 14); assert.ok(900 - e.hp > 8, k); assert.equal(h.weapon, null, k + ' breaks'); }
+  const r = Object.fromEntries(Object.keys(WEAPONS).map((k) => [k, reachOf(k)])), bare = reachOf(null); assert.ok(r.lanza > r.katana && r.katana > r.mazo && r.mazo >= bare, JSON.stringify(r));
+  for (const k in WEAPONS) { const g = arena(), h = g.heroes[0], e = foe(g, 'turret', k === 'lanza' ? 44 : 24, { hp: 900, maxHp: 900 }); g.pick(h, k); h.uses = 1; g.update([{ punch: true }]); run(g, 14); assert.ok(900 - e.hp > 8, k); assert.equal(h.weapon, null, k + ' breaks'); }
   for (const d of HEROES) { const g = arena(d.id); for (let i = 0; i < 40; i++) g.update([{ punch: i % 5 === 0, heavy: i % 7 === 0, shoot: true }]); assert.equal(g.shots.length, 0, 'no hero firearm'); }
 });
 
@@ -107,7 +108,7 @@ test('S11: holding a direction breaks into a run, and running attacks chain', ()
 
 test('S11: launcher, air chain and dive', () => {
   const g = arena(), h = g.heroes[0], e = foe(g, 'grunt', 22, { hp: 300, maxHp: 300 }); g.update([{ up: true, punch: true }]); run(g, 12); assert.ok(e.vy < 0 || !e.onGround, 'launched');
-  run(g, 50); h.y -= 40; h.onGround = false; g.update([{ heavy: true }]); assert.equal(h.move, 'dive'); run(g, 30); assert.equal(h.onGround, true); assert.ok(['land', 'free'].includes(h.st));
+  g.foes = []; run(g, 50); h.y -= 40; h.onGround = false; g.update([{ heavy: true }]); assert.equal(h.move, 'dive'); run(g, 30); assert.equal(h.onGround, true); assert.ok(['land', 'free'].includes(h.st));
 });
 
 test('S12: bosses are fighters of hero size that guard, combo and stagger', () => {
@@ -119,6 +120,42 @@ test('S12: bosses are fighters of hero size that guard, combo and stagger', () =
 
 test('S12: the scrap king hook drags an open hero but a guard stops it', () => {
   for (const block of [false, true]) { const g = new Game({ level: 1 }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; run(g, 160); const b = g.boss; h.x = b.x - 110; h.inv = 0; h.st = 'free'; h.hp = h.maxHp; h.face = 1; b.go('hook'); const d0 = b.x - h.x; run(g, 40, { block }); assert.equal(b.x - h.x < d0 - 40, !block, block ? 'guarded' : 'dragged'); }
+});
+
+test('S14: VOLT earns 10% after five clean seconds or an execution and loses it when hurt', () => {
+  const g = arena(), h = g.heroes[0], e = foe(g, 'turret', 60, { hp: 9000, maxHp: 9000 }), dmg = () => { const a = e.hp; g.hitFoe(e, { dmg: 100, dir: 1, kind: 'special' }, h); return a - e.hp; };
+  e.def = { ...e.def, ai() {} }; run(g, 290); assert.equal(dmg(), 100); run(g, 20); assert.equal(dmg(), 110); h.inv = 0; hurtHero(h, 5, 1, g); assert.equal(dmg(), 100);
+  g.hitstop = 0; run(g, 70); h.energy = 100; const v = foe(g, 'grunt', 24, { hp: 10 }); g.update([{ fatality: true }]); for (let i = 0; i < 200 && g.cine; i++) run(g, 1); assert.equal(v.dead, true); assert.equal(dmg(), 110);
+});
+
+test('S14: BRUTA regenerates slowly, the others do not; RIN drains twice the energy', () => {
+  for (const d of HEROES) { const g = arena(d.id), h = g.heroes[0]; h.hp = 40; run(g, 450); assert.equal(h.hp, d.id === 'bruta' ? 50 : 40, d.id); h.hp = h.maxHp; run(g, 100); assert.equal(h.hp, h.maxHp);
+    h.energy = 10; g.hitFoe(foe(g, 'turret', 60), { dmg: 1, dir: 1, kind: 'melee' }, h); assert.equal(h.energy, d.id === 'rin' ? 26 : 18, d.id); }
+});
+
+test('S15: a rival under 20 health can be executed at once, a healthier one cannot', () => {
+  for (const [hp, ok] of [[19, true], [20, false]]) for (const d of HEROES) { const g = arena(d.id), e = foe(g, 'brute', 30, { hp }); g.heroes[0].energy = 100; g.update([{ fatality: true }]); assert.equal(!!g.cine, ok, d.id + ' ' + hp); if (ok) { run(g, 160); assert.equal(e.dead, true); assert.equal(g.cine, null); assert.equal(g.heroes[0].fatalities, 1); } else assert.equal(e.hp, 20); }
+  const g = arena(), drone = foe(g, 'drone', 24); g.heroes[0].energy = 100; g.update([{ fatality: true }]); assert.equal(g.cine, null, 'small but unhurt'); assert.equal(drone.hp, drone.maxHp);
+  const b = new Game({ level: 9 }), h = b.heroes[0]; b.phase = 'play'; h.x = b.arena.x0 + 90; run(b, 140); b.boss.x = h.x + 30; b.boss.hp = 100; assert.equal(b.executable(b.boss), false, 'only in the last phase'); b.boss.phase = 3; b.boss.next(); h.st = 'free'; h.energy = 100; run(b, 1, { fatality: true }); assert.equal(b.cine?.e, b.boss);
+});
+
+test('S17: a fatality needs the full bar and spends all of it', () => {
+  const g = arena(), h = g.heroes[0], e = foe(g, 'brute', 30, { hp: 5 }); h.energy = 99; g.update([{ fatality: true }]); assert.equal(g.cine, null, 'one point short'); assert.equal(e.hp, 5); assert.ok(h.energy >= 99, 'a failed try is free');
+  h.energy = 100; run(g, 1); g.update([{ fatality: true }]); assert.ok(g.cine); assert.equal(h.energy, 0); for (let i = 0; i < 200 && g.cine; i++) run(g, 1); assert.equal(e.dead, true); assert.ok(!g.foes.includes(e), 'the victim does not flash back'); assert.ok(h.energy < 2, 'no refund');
+  const b = new Game({ level: 0 }), q = b.heroes[0]; b.phase = 'play'; q.x = b.arena.x0 + 90; run(b, 140); b.finishBoss(b.boss); q.energy = 50; b.hitFoe(b.boss, { dmg: 9, dir: 1, kind: 'melee' }, q); assert.equal(q.energy, 60, 'a dizzy boss can be hit to fill the bar'); assert.equal(b.boss.dead, undefined);
+});
+
+test('S15: three different fatality choreographies', () => {
+  const sig = HEROES.map((d) => JSON.stringify([30, 60, 88, 110].map((t) => stage(d.id, t, 30)))); assert.equal(new Set(sig).size, 3);
+  assert.ok(stage('volt', 125, 30).foe.split > 0); assert.ok(stage('rin', 90, 30).hole > 0 && stage('rin', 90, 30).foe.sx < 0.5); assert.ok(stage('bruta', 60, 30).foe.y < -80 && stage('bruta', 120, 30).crack > 0);
+});
+
+test('S16: spear is strong at the tip and weak up close, hammer slow and guard-breaking, katana fast and bleeding', () => {
+  const swing = (w, dx, kind = 'turret', o = {}) => { const g = arena(), h = g.heroes[0], e = foe(g, kind, dx, { hp: 900, maxHp: 900, ...o }); e.def = { ...e.def, ai() {} }; if (w) g.pick(h, w); g.update([{ down: true }]); run(g, 2, { down: true }); g.update([{ down: true, punch: true }]); let f = 0; while (h.st === 'atk' && f++ < 99) run(g, 1, { down: true }); return { dmg: 900 - e.hp, f, e, g }; };
+  const near = swing('lanza', 24).dmg, far = swing('lanza', 44).dmg, bare = swing(null, 24).dmg; assert.ok(near < bare && far > bare * 1.3, `${near} ${bare} ${far}`);
+  const m = swing('mazo', 24), k = swing('katana', 24); assert.ok(m.dmg >= bare * 2 && m.f > swing(null, 24).f * 1.2 && k.f < swing(null, 24).f);
+  const s = swing('mazo', 24, 'shield', { face: -1 }), n = swing(null, 24, 'shield', { face: -1 }); assert.ok(s.e.guard < n.e.guard);
+  const a = k.e.hp; run(k.g, 200); assert.ok(k.e.hp < a && k.e.hp > a - 20, 'bleeds a little'); k.e.hp = 1; k.e.bleed = 120; run(k.g, 130); assert.equal(k.e.hp, 1, 'bleeding never kills');
 });
 
 test('shield trooper stops frontal shots but not attacks from behind', () => {
@@ -163,7 +200,7 @@ test('every boss runs every one of its attacks and can hurt an idle hero', () =>
 test('final boss: three phases, dizzy finish, fatality, victory', () => {
   const g = new Game({ level: 9, on: () => {} }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; const seen = new Set();
   for (let i = 0; i < 60 * 120 && !g.won; i++) {
-    h.hp = h.maxHp; const b = g.boss; if (b && !b.dead) { seen.add(b.phase); if (!b.dizzy) g.hitFoe(b, { dmg: 12, dir: 1, kind: 'special' }, h); else { h.x = b.x - 24; h.st = h.st === 'fatal' ? 'fatal' : 'free'; } }
+    h.hp = h.maxHp; h.energy = 100; const b = g.boss; if (b && !b.dead) { seen.add(b.phase); if (!b.dizzy) g.hitFoe(b, { dmg: 12, dir: 1, kind: 'special' }, h); else { h.x = b.x - 24; h.st = h.st === 'fatal' ? 'fatal' : 'free'; } }
     g.update([{ fatality: i % 2 === 0 }]);
   }
   assert.deepEqual([...seen], [1, 2, 3]); assert.equal(h.fatalities, 1); assert.equal(g.won, true);

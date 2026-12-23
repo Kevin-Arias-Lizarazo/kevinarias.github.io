@@ -418,19 +418,19 @@ const HEROES = [
     id: 'volt', name: 'VOLT', title: 'CORREDOR DE NEON', speed: 2.55, jump: 7.1, jumps: 1, hp: 100, pow: 1, atkSpeed: 1.15, reach: 1.1, blink: 100,
     stats: { FUERZA: 3, VELOCIDAD: 5, DEFENSA: 3 }, color: '#25e0ff',
     arm: 'CUCHILLAS', special: { name: 'TORMENTA', cost: 50 }, cmd: { name: 'ARCO VOLTAICO', cost: 25 }, fatality: 'SOBRECARGA',
-    bio: 'MENSAJERO MAS RAPIDO QUE SU PROPIA SOMBRA',
+    passive: { name: 'FURIA', text: '+10% DE DAÑO TRAS EJECUTAR O 5 S SIN RECIBIR DAÑO' },
   },
   {
     id: 'rin', name: 'RIN', title: 'BRUJA DEL PULSO', speed: 2.35, jump: 6.9, jumps: 2, hp: 80, pow: 0.85, atkSpeed: 1, reach: 1, blink: 150,
     stats: { FUERZA: 2, VELOCIDAD: 4, DEFENSA: 2 }, color: '#ff5ad0',
     arm: 'BASTON', special: { name: 'NOVA', cost: 50 }, cmd: { name: 'PORTAL GEMELO', cost: 25 }, fatality: 'COLAPSO',
-    bio: 'DOBLE SALTO, BASTON LARGO Y PORTALES',
+    passive: { name: 'SIFON', text: 'SUS GOLPES ROBAN EL DOBLE DE ENERGIA' },
   },
   {
     id: 'bruta', name: 'BRUTA', title: 'COLOSO DE HIERRO', speed: 2.1, jump: 6.9, jumps: 1, hp: 125, pow: 1.35, atkSpeed: 0.85, reach: 1.15, blink: 80,
     stats: { FUERZA: 5, VELOCIDAD: 2, DEFENSA: 5 }, color: '#ff8a2a',
     arm: 'PUÑOS', special: { name: 'TERREMOTO', cost: 50 }, cmd: { name: 'GANCHO RINO', cost: 25 }, fatality: 'ROMPETIERRA',
-    bio: 'SI NO SE ROMPIO, NO LE PEGASTE BIEN',
+    passive: { name: 'REGENERACION', text: 'RECUPERA VIDA POCO A POCO' },
   },
 ];
 
@@ -448,12 +448,16 @@ const MOVES = {
   dive: { dur: 90, on: 4, off: 90, dmg: 20, r: 24, y: 2, h: 32, kb: 2, up: -3, heavy: true },
 };
 
-// melee weapons found on the way: they break after a number of landed hits
+// Melee weapons found on the way. Each has one strength and one cost, and breaks with use.
+// katana: fast and makes the rival bleed. lanza: longest, strong at the tip, weak up close. mazo: huge damage and guard break, slow and short
 const WEAPONS = {
-  katana: { name: 'KATANA', dmg: 1.4, reach: 1.35, spd: 1.2, kb: 1, uses: 40 },
-  lanza: { name: 'LANZA', dmg: 1.3, reach: 1.75, spd: 1, kb: 1.2, uses: 34 },
-  mazo: { name: 'MAZO', dmg: 1.9, reach: 1.3, spd: 0.82, kb: 1.6, uses: 26 },
+  katana: { name: 'KATANA', dmg: 1.15, reach: 1.25, spd: 1.3, kb: 0.9, uses: 44, bleed: 120 },
+  lanza: { name: 'LANZA', dmg: 1.45, close: 0.6, tip: 26, reach: 1.8, spd: 1, kb: 1.2, uses: 34, keep: 24 },
+  mazo: { name: 'MAZO', dmg: 2.1, reach: 1.05, spd: 0.68, kb: 1.8, uses: 26, smash: 3 },
 };
+// VOLT: bonus damage while the fury lasts (lost as soon as he is hurt)
+const FURY = 300;
+const furious = (h) => h.def.id === 'volt' && h.clean >= FURY;
 const BARE = { name: '', dmg: 1, reach: 1, spd: 1, kb: 1 };
 const armOf = (h) => WEAPONS[h.weapon] ?? BARE;
 
@@ -463,7 +467,7 @@ function makeHero(def, player, x, y) {
     hp: def.hp, maxHp: def.hp, lives: 3, energy: 50, score: 0, st: 'free', t: 0, clock: 0, inv: 90,
     ks: {}, pk: {}, tap: { dir: 0, at: -99 }, downAt: -99, fwdAt: -99, jumps: 0, coyote: 0, jumpBuf: 0, drop: 0, flip: 0,
     move: null, hitSet: new Set(), dash: false,
-    weapon: null, uses: 0, runT: 0, airN: 0, speedT: 0, armorT: 0, crit: 0, guardT: 0, combo: 0, comboT: 0, bestCombo: 0, fatalities: 0, blocks: 0,
+    weapon: null, uses: 0, runT: 0, airN: 0, speedT: 0, armorT: 0, crit: 0, guardT: 0, combo: 0, comboT: 0, bestCombo: 0, fatalities: 0, blocks: 0, clean: 0,
     safe: { x, y }, out: false, anim: 'idle', trail: [],
   };
 }
@@ -487,6 +491,10 @@ function updateHero(h, input, g) {
   for (const n of ['inv', 'speedT', 'armorT', 'crit', 'drop', 'jumpBuf', 'flip']) if (h[n] > 0) h[n]--;
   if (h.comboT > 0 && --h.comboT === 0) h.combo = 0;
   h.energy = Math.min(100, h.energy + 0.05);
+  if (h.st !== 'dead') {
+    if (++h.clean === FURY && d.id === 'volt') { g.say('FURIA +10%', h, '#ffe14d'); g.sfx('power'); }
+    if (d.id === 'bruta' && h.clock % 45 === 0 && h.hp < h.maxHp) { h.hp++; if (h.clock % 90 === 0) g.fx({ k: 'heal', x: cx(h) + 8, y: h.y, color: '#5aff7a', life: 24 }); }
+  }
 
   const dir = (k.right ? 1 : 0) - (k.left ? 1 : 0);
   const press = p.right ? 1 : p.left ? -1 : 0;
@@ -591,6 +599,7 @@ function updateHero(h, input, g) {
     else if (h.move === 'rush' || h.move === 'slide') { h.dash = false; h.vx = h.face * (h.move === 'slide' ? 4.6 : 4) * Math.max(0, 1 - h.t / 28); }
     else if (h.onGround) h.vx *= slip ? 0.97 : 0.8;
     if (t >= m.on && t < m.off) meleeBox(m);
+    if (p.fatality && t >= m.on && g.tryFatality(h)) return;
     if (p.punch) h.queued = 'punch'; if (p.heavy) h.queued = 'heavy';
     if (t >= m.off + 1 && h.queued && h.onGround && ['p1', 'p2', 'rush'].includes(h.move)) { // ground chain, heavy closes it at any point
       if (dir) h.face = dir;
@@ -611,7 +620,7 @@ function updateHero(h, input, g) {
   function meleeBox(m) {
     const arm = armOf(h), r = m.r * d.reach * arm.reach, mid = h.y + h.h / 2, crit = h.crit > 0;
     const box = { x: h.face > 0 ? cx(h) - 4 : cx(h) - r + 4, y: mid - 12 + m.y, w: r, h: m.h };
-    const n = g.strike(h, box, { dmg: m.dmg * d.pow * arm.dmg * (crit ? 2 : 1), kb: m.kb * arm.kb, up: m.up ?? (h.onGround ? 0 : -2.4), heavy: m.heavy, kind: 'melee', crit });
+    const n = g.strike(h, box, { dmg: m.dmg * d.pow * arm.dmg * (crit ? 2 : 1), kb: m.kb * arm.kb, up: m.up ?? (h.onGround ? 0 : -2.4), heavy: m.heavy, kind: 'melee', crit, bleed: arm.bleed, smash: arm.smash, tip: arm.tip, close: arm.close });
     if (n && crit) h.crit = 0;
     if (n && h.move === 'air') h.vy = Math.min(h.vy, -2.4);
     if (n && h.weapon && --h.uses <= 0) { g.sfx('break'); g.say(arm.name + ' ROTA', h, '#c8d0f0'); g.burst(cx(h) + h.face * 14, mid, '#c8d0f0', 12, 3); h.weapon = null; h.uses = 0; }
@@ -621,7 +630,7 @@ function updateHero(h, input, g) {
   function lunge() {
     let best = null, bd = 74;
     for (const e of g.foes) { const dx = (cx(e) - cx(h)) * h.face; if (!e.dead && !e.ghost && dx > 0 && dx < bd && Math.abs(cy(e) - cy(h)) < 40) { bd = dx; best = e; } }
-    if (best && h.onGround) h.vx = h.face * clamp((bd - best.w / 2 - 17) * 0.2, 0, 6);
+    if (best && h.onGround) h.vx = h.face * clamp((bd - best.w / 2 - 17 - (armOf(h).keep ?? 0)) * 0.2, 0, 6);
   }
 
   function slam() {
@@ -746,7 +755,7 @@ function hurtHero(h, dmg, dir, g, o = {}) {
     return 'block';
   }
   dmg = Math.max(1, Math.round(dmg * g.dmgMul * (h.armorT > 0 ? 0.4 : 1) * (h.def.id === 'bruta' ? 0.9 : 1)));
-  h.hp -= dmg; h.combo = 0; h.dash = false; h.queued = false;
+  h.hp -= dmg; h.clean = 0; h.combo = 0; h.dash = false; h.queued = false;
   if (h.h !== HERO_H) setHeight(h, HERO_H);
   g.sfx('hurt'); g.shake(o.heavy ? 7 : 4); g.stop(4); g.burst(cx(h), cy(h), '#ff3355', 9, 2.6); g.popup(cx(h), h.y, '-' + dmg, '#ff5566');
   h.face = -dir;
@@ -758,7 +767,7 @@ function hurtHero(h, dmg, dir, g, o = {}) {
   return true;
 }
 
-return { HERO_W, HERO_H, CROUCH_H, HEROES, MOVES, WEAPONS, armOf, makeHero, setSt, setHeight, updateHero, hurtHero };
+return { HERO_W, HERO_H, CROUCH_H, HEROES, MOVES, WEAPONS, FURY, furious, armOf, makeHero, setSt, setHeight, updateHero, hurtHero };
 })();
 // src/sim/tutorial.js
 M["src/sim/tutorial.js"] = (() => {
@@ -782,21 +791,21 @@ const LESSONS = [
   { id: 'blink', name: 'TELETRANSPORTE', keys: ['hold', 'block', '+', 'fwd', 'fwd'], text: 'APARECES DETRAS. EL PROXIMO GOLPE HACE DOBLE DAÑO', pose: 'blink', done: (h) => h.st === 'blink' },
   { id: 'special', name: 'ATAQUE ESPECIAL', keys: ['special'], text: 'GASTA MEDIA BARRA DE ENERGIA (SP)', pose: 'special', done: (h) => h.st === 'special' },
   { id: 'cmd', name: 'TECNICA SECRETA', keys: ['down', '>', 'fwd', '>', 'punch'], text: 'UNA TECLA TRAS OTRA, EN ORDEN Y RAPIDO', pose: 'cmd', done: (h) => h.st === 'cmd' },
-  { id: 'fatality', name: 'FATALITY', keys: ['fatality'], text: 'CUANDO EL RIVAL ESTE MAREADO, ACERCATE Y REMATALO', pose: 'fatal', dizzy: true, done: (h, m) => h.fatalities > m.fatalities },
+  { id: 'fatality', name: 'FATALITY', keys: ['fatality'], text: 'MAREADO O CON -20 DE VIDA. PIDE LA BARRA LLENA', pose: 'fatal', dizzy: true, done: (h, m) => h.fatalities > m.fatalities },
 ];
 const byId = (id) => LESSONS.find((l) => l.id === id);
 
 // reminders shown after the training room, chosen by what is happening on screen
 const TIPS = {
-  weapon: { id: 'weapon', name: 'ARMAS', keys: ['punch'], text: 'KATANA, LANZA Y MAZO PEGAN MAS, PERO SE ROMPEN', pose: 'p1' },
+  weapon: { id: 'weapon', name: 'ARMAS', keys: ['punch'], text: 'KATANA: SANGRADO. LANZA: ALCANCE. MAZO: DAÑO', pose: 'p1' },
   slide: { id: 'slide', name: 'DESLIZAMIENTO', keys: ['hold', 'right', '+', 'heavy'], text: 'CORRIENDO, GOLPE FUERTE PASA POR ABAJO Y LEVANTA', pose: 'slide' },
   dive: { id: 'dive', name: 'PICADA', keys: ['jump', '>', 'heavy'], text: 'EN EL AIRE, CAE CON ONDA DE CHOQUE', pose: 'dive' },
   guard: { ...byId('blink'), id: 'guard', name: '¡ESTA BLOQUEANDO!', text: 'APARECE A SU ESPALDA O USA GOLPE FUERTE' },
-  finish: { ...byId('fatality'), id: 'finish', name: '¡REMATALO!', text: 'ESTA MAREADO: ACERCATE Y PULSA FATALITY' },
+  finish: { ...byId('fatality'), id: 'finish', name: '¡REMATALO!', text: 'SIN DEFENSA: ACERCATE Y EJECUTALO' },
 };
 function tipFor(g) {
   const h = g.living()[0]; if (!h || g.phase !== 'play') return null;
-  if (g.foes.some((e) => e.dizzy > 0 && Math.abs(cx(e) - cx(h)) < 130)) return TIPS.finish;
+  if (h.energy >= 100 && g.foes.some((e) => g.executable(e) && Math.abs(cx(e) - cx(h)) < 130)) return TIPS.finish;
   if (g.boss) return g.boss.s === 'guard' ? TIPS.guard : null;
   const c = cx(h) / 16;
   return c < 23 ? null : c < 37 ? TIPS.slide : c < 50 ? TIPS.weapon : c > 62 && c < 74 ? TIPS.dive : null;
@@ -1095,6 +1104,43 @@ function mutant(e, g, hero, dx, adx, dy) {
 
 return { ENEMIES, makeEnemy, updateEnemy, shieldUp };
 })();
+// src/sim/fatality.js
+M["src/sim/fatality.js"] = (() => {
+const { clamp } = M["src/sim/constants.js"];
+// NEON FANG - one choreography per fighter. `stage` is a pure function of time shared by sim and renderer.
+// hero: x = distance to the victim's centre along the facing, y = height. foe: offsets, spin and scale.
+
+
+const ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const IMPACT = { volt: 100, rin: 106, bruta: 96 };
+const CINE = 150;
+
+function stage(id, t, near) {
+  const s = { hero: { x: -near, y: 0, anim: 'idle', at: t, face: 1, alpha: 1 }, foe: { x: 0, y: 0, rot: 0, sx: 1, sy: 1, split: 0, alpha: 1 }, hole: 0, crack: 0 };
+  const H = s.hero, F = s.foe;
+  if (id === 'volt') { // SOBRECARGA: six light-speed cuts, then the victim falls in two
+    if (t < 24) { H.anim = 'wind'; return s; }
+    if (t < 90) {
+      const k = Math.floor((t - 24) / 11), p = ease(((t - 24) % 11) / 9), dir = k % 2 ? -1 : 1;
+      H.x = dir * (-1 + 2 * p) * (near + 18); H.y = [0, -16, 4, -26, -8, 0][k]; H.face = dir; H.anim = k % 3 === 1 ? 'air' : 'rush'; H.at = 6; H.streak = true; F.x = (t % 4 < 2 ? 1 : -1) * 1.5;
+    } else { H.x = -near - 18; H.face = -1; H.anim = t < IMPACT.volt ? 'land' : 'win'; }
+    if (t >= IMPACT.volt) { F.split = Math.min(26, (t - IMPACT.volt) * 1.1); F.alpha = clamp(1.6 - (t - IMPACT.volt) / 32, 0, 1); }
+  } else if (id === 'rin') { // COLAPSO: lifts the victim and folds it into a black hole
+    H.anim = t < 14 ? 'wind' : t < 112 ? 'cast' : 'win'; H.y = -ease(t / 40) * 14 * (1 - ease((t - 112) / 20));
+    const up = ease((t - 14) / 36), k = ease((t - 58) / 46);
+    F.y = -up * 44; F.rot = t > 30 ? ((t - 30) / 26) ** 2 * 1.5 : 0; F.sx = F.sy = 1 - k; F.x = Math.sin(t * 0.5) * 3 * (1 - k); s.hole = t < IMPACT.rin ? ease((t - 40) / 50) : Math.max(0, 1 - (t - IMPACT.rin) / 6);
+    if (t >= IMPACT.rin) F.alpha = 0;
+  } else { // ROMPETIERRA: uppercut to the sky, catch, and piledriver through the floor
+    if (t < 16) { H.anim = 'crouch'; return s; }
+    if (t < 30) { H.anim = 'up'; H.at = t - 14; } else if (t < 48) { H.anim = 'jump'; H.y = -ease((t - 30) / 18) * 58; H.x = -near * (1 - ease((t - 30) / 18)); } else if (t < 82) { H.anim = 'raise'; H.x = 0; H.y = -58 - Math.sin((t - 48) / 10) * 4; H.face = Math.floor(t / 5) % 2 ? 1 : -1; } else if (t < 118) { H.anim = 'slam'; H.x = 0; H.y = -58 * (1 - clamp((t - 82) / (IMPACT.bruta - 82), 0, 1) ** 2); } else { H.anim = 'win'; H.x = -near * ease((t - 118) / 12); }
+    if (t >= 20) { F.y = t < 48 ? -ease((t - 20) / 26) * 98 : t < 82 ? -98 - Math.sin((t - 48) / 10) * 4 : -98 * (1 - clamp((t - 82) / (IMPACT.bruta - 82), 0, 1) ** 2); F.rot = t < 48 ? (t - 20) * 0.34 : Math.PI; }
+    if (t >= IMPACT.bruta) { F.y = 0; F.rot = 0; F.sy = 0.24; F.sx = 1.35; F.alpha = clamp(1.7 - (t - IMPACT.bruta) / 30, 0, 1); s.crack = clamp((t - IMPACT.bruta) / 6, 0, 1); }
+  }
+  return s;
+}
+
+return { IMPACT, CINE, stage };
+})();
 // src/sim/bosses.js
 M["src/sim/bosses.js"] = (() => {
 const { sign, clamp, cx, cy } = M["src/sim/constants.js"];
@@ -1281,11 +1327,13 @@ M["src/sim/game.js"] = (() => {
 const { VIEW_W, VIEW_H, LEVEL_H, clamp, sign, overlap, cx, cy, makeRng } = M["src/sim/constants.js"];
 const { World, hazardState } = M["src/sim/world.js"];
 const { LEVELS } = M["src/sim/levels.js"];
-const { HEROES, WEAPONS, makeHero, updateHero, hurtHero, HERO_H } = M["src/sim/hero.js"];
+const { HEROES, WEAPONS, FURY, furious, makeHero, updateHero, hurtHero, HERO_H } = M["src/sim/hero.js"];
 const { makeEnemy, updateEnemy, shieldUp } = M["src/sim/enemies.js"];
+const { IMPACT, CINE } = M["src/sim/fatality.js"];
 const { Tutorial } = M["src/sim/tutorial.js"];
 const { makeBoss, updateBoss, bossPhase, bossHurt } = M["src/sim/bosses.js"];
 // NEON FANG - match orchestration: levels, combat resolution, camera, lives, fatalities
+
 
 
 
@@ -1374,7 +1422,7 @@ class Game {
   // hero attack volume against foes and props; returns number of new hits
   strike(h, box, o) {
     let n = 0;
-    for (const e of this.foes) if (!e.dead && !e.ghost && !h.hitSet.has(e) && (overlap(box, e) || this.segHit(e, box))) { h.hitSet.add(e); if (this.hitFoe(e, { ...o, dir: sign(cx(e) - cx(h)) || h.face }, h)) n++; }
+    for (const e of this.foes) if (!e.dead && !e.ghost && !h.hitSet.has(e) && (overlap(box, e) || this.segHit(e, box))) { h.hitSet.add(e); const gap = Math.abs(cx(e) - cx(h)) - e.w / 2, near = o.tip && gap < o.tip; if (this.hitFoe(e, { ...o, dmg: near ? (o.dmg * o.close) / 1.45 : o.dmg, note: o.tip ? (near ? '#8a94a8' : '#ffb03a') : null, dir: sign(cx(e) - cx(h)) || h.face }, h)) n++; }
     for (const p of this.props) if (p.hp > 0 && !h.hitSet.has(p) && overlap(box, p)) { h.hitSet.add(p); this.hitProp(p, o.dmg, h); }
     for (const s of this.shots) if (!s.friendly && s.hp && overlap(box, { x: s.x - 5, y: s.y - 5, w: 10, h: 10 })) { s.life = 0; this.explode(s.x, s.y, 0, 0, true); }
     return n;
@@ -1387,28 +1435,30 @@ class Game {
 
   hitFoe(e, o, h) {
     if (e.dead || e.ghost || e.intro > 0 || e.morph > 0 || this.cine) return false;
-    if (e.isBoss && e.dizzy > 0) { this.fx({ k: 'spark', x: cx(e), y: cy(e), color: '#ffffff', life: 8 }); return false; }
+    if (e.isBoss && e.dizzy > 0) { // last chance to fill the bar for the execution
+      if (h && o.kind === 'melee') { h.energy = Math.min(100, h.energy + (h.def.id === 'rin' ? 20 : 10)); this.sfx('hit'); }
+      this.fx({ k: 'spark', x: cx(e), y: cy(e), color: '#ffffff', life: 8 }); return false; }
     const x = clamp(cx(h ?? e) + (o.dir ?? 1) * 18, e.x, e.x + e.w), y = clamp(o.y ?? cy(h ?? e) - 2, e.y + 4, e.y + e.h - 4);
     if (!e.isBoss && shieldUp(e) && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
-      e.guard -= o.heavy ? 30 : 6; e.vx = (o.dir ?? 1) * 1.2;
+      e.guard -= (o.heavy ? 30 : 6) * (o.smash ?? 1); e.vx = (o.dir ?? 1) * 1.2;
       this.fx({ k: 'spark', x, y, color: '#7fe8ff', life: 8 });
       if (e.guard <= 0) { this.sfx('break'); this.burst(cx(e), cy(e), '#7fe8ff', 14, 3); e.stun = 60; this.popup(cx(e), e.y, 'GUARDIA ROTA', '#7fe8ff'); } else this.sfx('block');
       return true;
     }
-    let dmg = Math.max(1, Math.round(o.dmg * (e.dizzy > 0 ? 1.5 : 1)));
+    let dmg = Math.max(1, Math.round(o.dmg * (e.dizzy > 0 ? 1.5 : 1) * (h && furious(h) ? 1.1 : 1)));
     // boss guard: attack from behind, break it with heavy hits, or use a special
     if (e.isBoss && e.s === 'guard' && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
-      e.blocked = (e.blocked ?? 0) + (o.heavy ? 3 : 1); e.vx = (o.dir ?? 1) * 1.6; e.hp = Math.max(1, e.hp - Math.ceil(dmg * 0.12)); this.fx({ k: 'spark', x, y, color: '#ffffff', life: 8 });
+      e.blocked = (e.blocked ?? 0) + (o.heavy ? 3 : 1) * (o.smash ?? 1); e.vx = (o.dir ?? 1) * 1.6; e.hp = Math.max(1, e.hp - Math.ceil(dmg * 0.12)); this.fx({ k: 'spark', x, y, color: '#ffffff', life: 8 });
       if (e.blocked > 4) { this.sfx('break'); this.popup(cx(e), e.y, 'GUARDIA ROTA', '#ffe14d', true); e.next(); e.stun = 60; e.blocked = 0; } else this.sfx('block');
       return true;
     }
-    e.hp -= dmg; e.flash = 5;
+    e.hp -= dmg; e.flash = 5; if (o.bleed) e.bleed = o.bleed;
     this.fx({ k: 'hit', x, y, color: h?.def.color ?? '#ffffff', life: o.heavy ? 14 : 9, big: o.heavy });
     this.burst(x, y, '#ffe9a0', o.heavy ? 9 : 4, o.heavy ? 3.4 : 2.2);
-    this.popup(cx(e) + this.rand(-5, 5), e.y - 2, (o.crit ? 'CRITICO ' : '') + dmg, o.crit ? '#ffe14d' : '#ffffff');
+    this.popup(cx(e) + this.rand(-5, 5), e.y - 2, (o.crit ? 'CRITICO ' : '') + dmg, o.crit ? '#ffe14d' : o.note ?? '#ffffff');
     this.sfx(o.kind === 'melee' ? (o.heavy ? 'hit2' : 'hit') : 'ehit');
     if (o.kind !== 'shot') { this.stop(o.heavy ? 6 : 3); if (o.heavy) this.shake(4); }
-    if (h) { h.combo++; h.comboT = 100; h.bestCombo = Math.max(h.bestCombo, h.combo); h.energy = Math.min(100, h.energy + (o.kind === 'special' ? 0 : o.kind === 'melee' ? 5 : 1.6)); h.score += 10 * Math.min(10, h.combo); }
+    if (h) { h.combo++; h.comboT = 100; h.bestCombo = Math.max(h.bestCombo, h.combo); h.energy = Math.min(100, h.energy + (o.kind === 'special' ? 0 : o.kind === 'melee' ? 8 : 3) * (h.def.id === 'rin' ? 2 : 1)); h.score += 10 * Math.min(10, h.combo); }
 
     if (e.isBoss) {
       if (e.hp <= 0 && (e.def.phases ?? 1) === e.phase) { this.finishBoss(e); return true; }
@@ -1434,7 +1484,7 @@ class Game {
     b.hp = 1; b.dizzy = 300; b.next(); b.stun = 0; b.vx = 0;
     for (const s of this.shots) if (!s.friendly) s.life = 0;
     for (const e of this.foes) if (e !== b && !e.dead) this.killFoe(e);
-    this.spikes = []; this.stop(24); this.flash('#ffffff', 10); this.shake(16); this.sfx('phase'); this.banner('¡REMATALO!', 'PULSA FATALITY CERCA DEL JEFE');
+    this.spikes = []; this.stop(24); this.flash('#ffffff', 10); this.shake(16); this.sfx('phase'); this.banner('¡REMATALO!', this.living().some((h) => h.energy >= 100) ? 'PULSA FATALITY CERCA DEL JEFE' : 'GOLPEALO PARA LLENAR LA BARRA Y EJECUTALO');
     this.on('music', 'finish');
   }
 
@@ -1450,36 +1500,48 @@ class Game {
       this.on('music', 'clear');
     } else {
       this.explode(cx(e), cy(e), 0, 0, true);
-      if (e.def.human) this.fx({ k: 'corpse', x: cx(e), y: e.y + e.h, vx: (h ? sign(cx(e) - cx(h)) : 1) * 2.2, vy: -3.6, foe: e, life: 40 });
+      if (e.def.human && !e.fatal) this.fx({ k: 'corpse', x: cx(e), y: e.y + e.h, vx: (h ? sign(cx(e) - cx(h)) : 1) * 2.2, vy: -3.6, foe: e, life: 40 });
       if (this.rng() < 0.09) this.items.push({ kind: this.rng() < 0.5 ? 'energy' : 'heart', x: cx(e), y: e.y, vy: -3, t: 0 });
     }
   }
 
+  // dizzy rivals, or anyone nearly beaten: under 20 health, or under 8% for a boss in its last phase
+  executable(e) {
+    if (e.dead || e.ghost || e.intro > 0 || e.morph > 0) return false;
+    if (e.dizzy > 0) return true;
+    return e.isBoss ? e.phase === (e.def.phases ?? 1) && e.hp <= e.maxHp * 0.08 : e.hp < 20 && e.hp < e.maxHp;
+  }
   tryFatality(h) {
     let best = null, bd = 64;
-    for (const e of this.foes) { const d = Math.max(0, Math.abs(cx(e) - cx(h)) - e.w / 2); if (!e.dead && e.dizzy > 0 && d < bd && (Math.abs(cy(e) - cy(h)) < 60 || e.isBoss)) { bd = d; best = e; } }
+    for (const e of this.foes) { const d = Math.max(0, Math.abs(cx(e) - cx(h)) - e.w / 2); if (this.executable(e) && d < bd && (Math.abs(cy(e) - cy(h)) < 60 || e.isBoss)) { bd = d; best = e; } }
     if (!best) return false;
+    if (h.energy < 100) { this.sfx('deny'); if (h.pk.fatality) this.say('BARRA INCOMPLETA', h, '#8a94a8'); return false; }
+    h.energy = 0; // an execution costs the whole bar
     const e = best;
     h.face = sign(cx(e) - cx(h)) || h.face; h.st = 'fatal'; h.t = 0; h.vx = 0; h.vy = 0; h.anim = 'fatal';
-    this.cine = { h, e, t: 0, dur: 150 };
+    this.cine = { h, e, t: 0, near: e.w / 2 + 22, foot: e.y + e.h };
+    e.lash = null; e.hands = null; for (const s of this.shots) if (!s.friendly) s.life = 0;
     this.sfx('fatality'); this.on('fatality', { hero: h.def.id });
     return true;
   }
 
-  updateCine() {
-    const c = this.cine; c.t++; c.h.t++; c.h.clock++;
-    const { h, e } = c, id = h.def.id;
-    if (c.t < 28) { const tx = cx(e) - h.face * (e.w / 2 + 22) - h.w / 2; if (!this.world.boxSolid({ x: tx, y: h.y, w: h.w, h: h.h - 1 })) h.x += (tx - h.x) * 0.2; }
-    if (c.t > 30 && c.t < 96 && c.t % (id === 'bruta' ? 16 : id === 'rin' ? 9 : 6) === 0) {
-      this.sfx(id === 'bruta' ? 'hit2' : 'hit'); this.shake(id === 'bruta' ? 9 : 4);
-      const x = cx(e) + this.rand(-e.w / 2, e.w / 2), y = cy(e) + this.rand(-e.h / 2.4, e.h / 2.4);
-      this.fx({ k: id === 'volt' ? 'slash' : 'hit', x, y, a: this.rand(0, 6.28), color: h.def.color, life: 16, big: true }); this.burst(x, y, h.def.color, 8, 3); e.flash = 4;
+  stepCine() {
+    const c = this.cine; c.t++; c.h.clock++; if (c.e.flash > 0) c.e.flash--;
+    const { h, e, t } = c, id = h.def.id, col = h.def.color, X = cx(e), Y = cy(e);
+    if (t < 20) { const tx = X - h.face * c.near - h.w / 2; if (!this.world.boxSolid({ x: tx, y: h.y, w: h.w, h: h.h - 1 })) h.x += (tx - h.x) * 0.25; }
+    if (id === 'volt' && t >= 24 && t < 90 && (t - 24) % 11 === 5) { this.sfx('hit'); this.sfx('dash'); this.shake(4); e.flash = 4; this.fx({ k: 'slash', x: X, y: Y, a: this.rand(-0.9, 0.9), color: col, life: 14 }); this.burst(X, Y, col, 8, 3); }
+    if (id === 'rin') { if (t === 16) this.sfx('beam'); if (t > 20 && t < 104 && t % 4 === 0) { const a = this.rand(0, 6.28); this.parts.push({ x: X + Math.cos(a) * 46, y: c.foot - 60 + Math.sin(a) * 40, vx: -Math.cos(a) * 2.6, vy: -Math.sin(a) * 2.3, g: 0, color: t % 8 ? col : '#ffffff', life: 17, s: 2 }); } if (t === 60 || t === 82) this.sfx('blink'); }
+    if (id === 'bruta') { if (t === 20) { this.sfx('hit2'); this.stop(0); this.shake(10); e.flash = 6; this.fx({ k: 'hit', x: X, y: Y, color: col, life: 16, big: true }); this.dust(X, c.foot, 10); } if (t === 48) { this.sfx('hit'); this.shake(4); } if (t === 82) this.sfx('dash'); }
+    if (t === IMPACT[id]) {
+      this.flash('#ffffff', 14); this.shake(24); this.sfx('boom'); this.sfx('fatal2');
+      const y = id === 'rin' ? c.foot - 60 : id === 'bruta' ? c.foot : Y;
+      this.fx({ k: 'nova', x: X, y, color: col, life: 40, r: id === 'volt' ? 120 : 180 }); this.burst(X, y, col, 60, 6); this.burst(X, y, id === 'bruta' ? '#c8a070' : '#ff3355', 40, 5); if (id === 'bruta') this.dust(X, y, 30);
+      if (id === 'volt') for (const a of [0.6, -0.6, 0]) this.fx({ k: 'slash', x: X, y: Y, a, color: col, life: 22 });
     }
-    if (c.t === 104) { this.flash('#ffffff', 14); this.shake(22); this.sfx('boom'); this.sfx('fatal2'); this.fx({ k: 'nova', x: cx(e), y: cy(e), color: h.def.color, life: 44, r: 180 }); this.burst(cx(e), cy(e), h.def.color, 60, 6); this.burst(cx(e), cy(e), '#ff3355', 40, 5); c.done = true; }
     this.updateFx();
-    if (c.t >= c.dur) {
-      this.cine = null; h.st = 'free'; h.t = 0; h.inv = 50; h.fatalities++; this.levelFat++; h.score += e.isBoss ? 5000 : 1000; h.energy = Math.min(100, h.energy + 40); h.hp = Math.min(h.maxHp, h.hp + 15);
-      e.fatal = true; this.popup(cx(h), h.y - 14, e.isBoss ? '+5000' : '+1000', '#ffe14d', true); this.killFoe(e, h);
+    if (t >= CINE) {
+      this.cine = null; h.st = 'free'; h.t = 0; h.inv = 50; h.fatalities++; this.levelFat++; h.score += e.isBoss ? 5000 : 1000; h.hp = Math.min(h.maxHp, h.hp + 8); h.clean = Math.max(h.clean, FURY);
+      e.fatal = true; this.popup(cx(h), h.y - 14, e.isBoss ? '+5000' : '+1000', '#ffe14d', true); if (h.def.id === 'volt') this.say('FURIA +10%', h, '#ffe14d'); this.killFoe(e, h); this.foes = this.foes.filter((f) => f !== e);
     }
   }
 
@@ -1509,7 +1571,7 @@ class Game {
     if (this.shakeT > 0) this.shakeT--;
     if (this.flashT > 0) this.flashT--;
     if (this.bannerT > 0) this.bannerT--;
-    if (this.cine) { this.updateCine(); return; }
+    if (this.cine) { this.stepCine(); if (this.cine && !this.cine.e.isBoss && this.cine.t % 3 === 0) this.stepCine(); return; } // regular foes play faster
     if (this.hitstop > 0) { this.hitstop--; // keep presses made during the freeze
       this.heroes.forEach((h, i) => { const inp = inputs[i] ?? {}; if (inp.punch && !h.ks.punch && h.st === 'atk') h.queued = true; }); return; }
     this.time++; this.phaseT++;
@@ -1524,6 +1586,9 @@ class Game {
     });
     this.updateCam();
     this.spawnNear();
+    for (const e of this.foes) if (e.bleed > 0 && !e.dead && !e.dizzy && --e.bleed % 20 === 0) { // katana cuts keep hurting but never kill
+      e.hp = Math.max(1, e.hp - 2); this.burst(cx(e), cy(e), '#ff2a4a', 4, 1.4); this.popup(cx(e) + 8, e.y + 4, '2', '#ff5a6a'); if (e.isBoss) bossPhase(e, this);
+    }
     for (const e of this.foes) if (!e.dead && this.phase !== 'intro') { e.isBoss ? updateBoss(e, this) : updateEnemy(e, this); if (e.y > LEVEL_H + 40) e.dead = true; }
     this.pushBodies();
     this.foes = this.foes.filter((e) => !e.dead || this.cine?.e === e);
@@ -1585,7 +1650,7 @@ class Game {
 
   pitfall(h, liquid) {
     this.burst(cx(h), Math.min(h.y, LEVEL_H - 20), liquid ? '#ff8030' : '#ffffff', 18, 3); this.sfx('hurt'); this.shake(6);
-    h.hp -= Math.round(25 * this.dmgMul);
+    h.hp -= Math.round(25 * this.dmgMul); h.clean = 0;
     h.x = h.safe.x; h.y = h.safe.y - h.h; h.vx = 0; h.vy = 0; h.ride = null; h.dash = false; h.trail = []; h.inv = 80;
     if (h.hp <= 0) { h.hp = 0; h.st = 'dead'; h.t = 0; this.sfx('death'); } else { h.st = 'free'; h.t = 0; }
   }
@@ -2562,8 +2627,9 @@ return { textW, text };
 M["src/gfx/render.js"] = (() => {
 const { VIEW_W: W, VIEW_H: H, TILE, clamp, cx, cy } = M["src/sim/constants.js"];
 const { hazardState } = M["src/sim/world.js"];
-const { WEAPONS, MOVES, armOf } = M["src/sim/hero.js"];
+const { WEAPONS, MOVES, FURY, furious, armOf } = M["src/sim/hero.js"];
 const { bossLook } = M["src/sim/bosses.js"];
+const { stage } = M["src/sim/fatality.js"];
 const { tipFor } = M["src/sim/tutorial.js"];
 const { shieldUp } = M["src/sim/enemies.js"];
 const { Pix, cached, silhouette, mix } = M["src/gfx/pix.js"];
@@ -2572,6 +2638,7 @@ const { minion, hand } = M["src/gfx/monsters.js"];
 const { makeBackdrop, paintLevel, drawLive, drawWeather, THEMES } = M["src/gfx/scenery.js"];
 const { text } = M["src/gfx/font.js"];
 // NEON FANG - draws a Game state: world, actors, effects and HUD. Reads the sim, never writes it.
+
 
 
 
@@ -2644,11 +2711,13 @@ class Renderer {
     c.save(); c.translate(-X, -Y);
     if (!cine) { this.hazards(g); this.movers(g); this.props(g); this.items(g); }
     if (g.tut && !cine) this.gate(g);
-    for (const s of g.spikes) this.spike(s);
+    if (!cine) for (const s of g.spikes) this.spike(s);
     for (const f of g.fxs) if (f.k === 'corpse') this.corpse(f);
-    for (const e of g.foes) if (!cine || e === cine.e) e.isBoss ? this.boss(e, g) : this.foe(e);
-    for (const h of g.heroes) if (!h.out && (!cine || h === cine.h)) this.hero(h, g);
-    for (const s of g.shots) this.shot(s);
+    if (cine) this.fatality(g); else {
+      for (const e of g.foes) { e.isBoss ? this.boss(e, g) : this.foe(e); if (g.executable(e)) this.prompt(e, g); }
+      for (const h of g.heroes) if (!h.out) this.hero(h, g);
+    }
+    if (!cine) for (const s of g.shots) this.shot(s);
     this.effects(g);
     for (const p of g.parts) this.rect(p.x, p.y, p.s, p.s, p.color === 'dust' ? (p.life > 10 ? '#fff4e0' : '#b8a8a0') : p.color);
     for (const p of g.pops) { c.globalAlpha = clamp((p.big ? 54 - p.t : 34 - p.t) / 10, 0, 1); text(c, p.s, clamp(p.x, X + 20, X + W - 20), Math.max(Y + 38, p.y - (p.big ? Math.min(12, p.t) : p.t * 0.6)), { al: 'c', c: p.color }); c.globalAlpha = 1; }
@@ -2720,6 +2789,30 @@ class Renderer {
   }
 
   // ------------------------------------------------------------------ actors
+  // key cap over a rival that can be executed right now
+  prompt(e, g) {
+    const x = cx(e), y = e.y - (e.dizzy > 0 ? 40 : 26) - (this.f % 20 < 10 ? 1 : 0), k = (LABELS[this.device] ?? LABELS.keyboard).fatality, w = k.length * 6 + 7;
+    const near = g.living().filter((h) => Math.abs(cx(h) - x) < 90); if (!near.length) return;
+    if (!near.some((h) => h.energy >= 100)) { const q = Math.max(...near.map((h) => h.energy)) / 100; this.rect(x - 11, y + 5, 22, 5, '#05020e'); this.rect(x - 10, y + 6, 20, 3, '#3a2c5c'); this.rect(x - 10, y + 6, 20 * q, 3, '#8a94a8'); return; } // bar still charging
+    this.rect(x - w / 2 - 1, y - 1, w + 2, 14, '#05020e'); this.rect(x - w / 2, y, w, 12, '#ff2a4a'); this.rect(x - w / 2, y, w, 1, '#ffb0b8'); text(this.ctx, k, x + 0.5, y + 4, { al: 'c', c: '#ffffff', o: null }); this.rect(x - 1, y + 13, 3, 2, '#ff2a4a');
+  }
+  // the three executions, see sim/fatality.js
+  fatality(g) {
+    const c = this.ctx, { h, e, t, near, foot } = g.cine, id = h.def.id, s = stage(id, t, near), X = cx(e), H = s.hero, F = s.foe, col = h.def.color;
+    const spr = e.isBoss ? { c: figure(bossLook(e), namedPose(t < 90 ? 'hurt' : 'dazed', t), t), ox: OX, oy: OY } : e.def.human ? { c: figure(e.kind, namedPose('hurt', 0), 0, e.kind === 'shield' ? 'none' : ''), ox: OX, oy: OY } : minion(e), v = e.flash > 0 ? silhouette(spr.c, '#ffffff') : spr.c;
+    if (s.crack) { for (let i = 0; i < 9; i++) { const d = i % 2 ? 1 : -1, l = (18 + i * 7) * s.crack; for (let q = 0; q < l; q += 2) this.rect(X + d * q, foot + 1 + Math.abs(Math.sin(q * 0.4 + i)) * 3 + i * 0.7, 2, 2, q % 6 ? '#0a0618' : '#ffb03a'); } this.glow(X, foot, 60, '#ff8a2a', 0.8); }
+    if (s.hole > 0) { const r = 24 * s.hole, y = foot - 60; this.glow(X, y, r * 3.4, col, 0.9); for (let i = 0; i < 26; i++) { const a = i * 0.242 + t * 0.16, q = r * (1.15 + (i % 3) * 0.25); this.rect(X + Math.cos(a) * q * 1.5, y + Math.sin(a) * q * 0.55, 3, 1, i % 2 ? col : '#ffffff'); } c.fillStyle = '#05000c'; c.beginPath(); c.arc(X, y, r * 0.8, 0, 7); c.fill(); this.ring(X, y, r * 0.82, 1.5, '#ffffff', 0.9); }
+    if (F.alpha > 0) {
+      const mid = e.h / 2; c.save(); c.globalAlpha = F.alpha; c.translate(Math.round(X + F.x), Math.round(foot + F.y - mid * (F.sy < 0.5 && id === 'bruta' ? 0.24 : 1))); c.rotate(F.rot); c.scale(F.sx * (e.def.fixed ? 1 : e.face), F.sy);
+      if (F.split) { const cutY = spr.oy - mid, w = v.width; c.drawImage(v, 0, 0, w, cutY, -spr.ox + F.split * 0.8, -spr.oy + mid + F.split * 0.25, w, cutY); c.drawImage(v, 0, cutY, w, v.height - cutY, -spr.ox - F.split * 0.3, -spr.oy + mid + cutY, w, v.height - cutY); } else c.drawImage(v, -spr.ox, -spr.oy + mid);
+      c.restore(); if (F.split) this.rect(X - 14, foot - mid, 28, 1, '#ffffff');
+    }
+    const face = h.face * H.face, hx = X + h.face * H.x, hy = (H.streak ? foot : h.y + h.h) + H.y, img = figure(id, namedPose(H.anim, H.at, h), t, h.weapon ?? '');
+    this.glow(hx, hy - 16, 46, col, 0.7);
+    if (H.streak) for (let i = 5; i > 0; i--) this.sprite(silhouette(img, col), hx - face * i * 11, hy, OX, OY, face, 0.55 - i * 0.09);
+    if (id === 'bruta' && t > 82 && t < 97) for (let i = 0; i < 8; i++) this.rect(X - 26 + i * 7, hy - 66 - (i * 17 + t * 9) % 40, 2, 34, i % 2 ? '#ffffff' : col);
+    this.sprite(img, hx, hy, OX, OY, face);
+  }
   shadow(e) { const f = this.world.floorBelow(cx(e), e.y + e.h - 4); if (f === null) return; const k = clamp(1 - (f - e.y - e.h) / 90, 0.2, 1), w = (e.w / 2 + 4) * k; this.ctx.globalAlpha = 0.3 * k; this.rect(cx(e) - w, f - 1, w * 2, 2, '#000010'); this.rect(cx(e) - w * 0.7, f + 1, w * 1.4, 1, '#000010'); this.ctx.globalAlpha = 1; }
   hero(h, g) {
     const c = this.ctx, col = h.def.color, x = cx(h), y = h.y + h.h, img = figure(h.def.id, heroPose(h), h.clock, h.weapon ?? '');
@@ -2741,9 +2834,9 @@ class Renderer {
   }
   trail(h, x, y, col) {
     const c = this.ctx, arm = armOf(h);
-    const atk = h.st === 'atk' ? h.move : h.st === 'fatal' && h.t > 28 && h.t < 100 ? 'p3' : null;
+    const atk = h.st === 'atk' ? h.move : null;
     if (atk) {
-      const m = MOVES[atk], t = h.t * h.def.atkSpeed * arm.spd, k = h.st === 'fatal' ? (h.t % 9) / 9 : (t - m.on + 1) / (m.off - m.on + 3);
+      const m = MOVES[atk], t = h.t * h.def.atkSpeed * arm.spd, k = (t - m.on + 1) / (m.off - m.on + 3);
       if (k > 0 && k <= 1.2) { const cc = h.crit > 0 ? '#ffe14d' : col, a = clamp(1.3 - k, 0, 0.95), r = m.r * h.def.reach * arm.reach, e = clamp(k * 1.7, 0.1, 1), my = y - h.h / 2;
         if (atk === 'dive') { if (h.t > 6) { this.glow(x, y, 26, cc, 0.8); for (let i = 0; i < 4; i++) this.rect(x - 9 + i * 6, y - 52 + (h.t * 7 + i * 13) % 22, 1, 20, i % 2 ? '#ffffff' : cc); } } else if (atk === 'slide') { for (let i = 0; i < 5; i++) this.rect(x - h.face * (14 + i * 7), y - 3 - i * 3, 12, 1, i % 2 ? '#ffffff' : cc); this.swoosh(x, y - 9, h.face, r + 2, 1, 1 - e * 1.8, 6, cc, a); } else if (atk === 'hv') this.swoosh(x, my, h.face, r + 8, -2.2, -2.2 + e * 3.3, 14, cc, a); else if (atk === 'up') this.swoosh(x - h.face * 2, my, h.face, r + 8, 1.2, 1.2 - e * 3, 8, cc, a); else if (atk === 'low') this.swoosh(x, my + 5, h.face, r, 2, 2 - e * 2.1, 6, cc, a); else if (atk === 'air') this.swoosh(x, my, h.face, r + 4, -1.6, -1.6 + e * 2.9, 9, cc, a); else if (atk === 'p2') this.swoosh(x, my - 1, h.face, r + 2, 1.1, 1.1 - e * 2.1, 6, cc, a); else if (atk === 'p1') this.swoosh(x, my - 2, h.face, r + 1, -1, -1 + e * 1.7, 5, cc, a); else this.swoosh(x, my, h.face, r + 6, -1.9, -1.9 + e * 3, 10, cc, a); }
     }
@@ -2761,7 +2854,7 @@ class Renderer {
     if (tel) text(this.ctx, '!', x - 2, y - e.h - 16 - (e.t % 8 < 4 ? 1 : 0), { c: '#ff4a4a' });
     
     if (e.dizzy > 0) this.dizzy(x, y - e.h - 8);
-    else if (e.hp < e.maxHp) { this.rect(x - 9, y - e.h - 9, 18, 3, '#0a0618'); this.rect(x - 8, y - e.h - 8, 16 * clamp(e.hp / e.maxHp, 0, 1), 1, '#ff5a5a'); }
+    else if (e.hp < e.maxHp) { this.rect(x - 9, y - e.h - 9, 18, 3, '#0a0618'); this.rect(x - 8, y - e.h - 8, 16 * clamp(e.hp / e.maxHp, 0, 1), 1, e.hp < 20 && this.f % 8 < 4 ? '#ffffff' : '#ff5a5a'); }
   }
   dizzy(x, y) { for (let i = 0; i < 3; i++) { const a = this.f * 0.12 + i * 2.1; this.rect(x + Math.cos(a) * 11 - 1, y + Math.sin(a) * 3 - 1, 3, 1, '#ffe14d'); this.rect(x + Math.cos(a) * 11, y + Math.sin(a) * 3 - 2, 1, 3, '#ffe14d'); } if (this.f % 24 < 16 && !this.cine) text(this.ctx, '¡REMATALO!', x, y - 13, { al: 'c', c: '#ff4a6a' }); }
   boss(b, g) {
@@ -2859,10 +2952,11 @@ class Renderer {
     const bx = rtl ? W - 36 - 92 : 37, col = h.hp / h.maxHp > 0.5 ? '#4adf6a' : h.hp / h.maxHp > 0.25 ? '#ffc83a' : this.f % 16 < 8 ? '#ff3a4a' : '#ff8a8a', al = rtl ? 'r' : 'l', tx = rtl ? W - 36 : 37;
     text(c, h.def.name, tx, 7, { al, c: h.def.color }); text(c, '♥X' + Math.max(0, h.lives), rtl ? bx : bx + 92, 7, { al: rtl ? 'l' : 'r', c: '#ff6a8a' });
     this.bar(bx, 15, 92, 6, h.hp / h.maxHp, col, this.ghost[i], rtl); this.bar(bx, 24, 72, 3, h.energy / 100, h.energy >= 50 ? h.def.color : '#6a7aa8', 0, rtl); this.rect(rtl ? bx + 92 - 37 : bx + 36, 23, 1, 5, '#ffffff');
-    if (h.energy >= 50 && this.f % 40 < 26) text(c, 'SP', rtl ? bx + 6 : bx + 78, 23, { c: '#ffe14d' });
+    if (h.energy >= 50 && this.f % 40 < 26) text(c, h.energy >= 100 ? 'MAX' : 'SP', rtl ? bx + 6 : bx + 78, 23, { c: '#ffe14d' });
     text(c, h.weapon ? WEAPONS[h.weapon].name + ' ' + h.uses : h.def.arm, rtl ? W - 6 : 6, 37, { al, c: h.weapon ? '#ffb03a' : '#c8d0f0' });
+    { const pn = { volt: 'FURIA', rin: 'SIFON', bruta: 'REGEN' }[h.def.id], on = h.def.id === 'volt' ? furious(h) : h.def.id === 'bruta' ? h.hp < h.maxHp : true, k = h.def.id === 'volt' ? Math.min(1, h.clean / FURY) : 1; text(c, pn, rtl ? W - 6 : 6, 47, { al, c: on ? (this.f % 40 < 20 && h.def.id !== 'rin' ? '#ffffff' : '#5affb0') : '#6a5a9a' }); this.rect(rtl ? W - 6 - 29 * k : 6, 54, 29 * k, 1, on ? '#5affb0' : '#6a5a9a'); }
     let q = 0; for (const [n, cc, s] of [['speedT', '#ffe14d', 'VEL'], ['armorT', '#7fffd0', 'ESC']]) if (h[n] > 0) { text(c, s, x + d * (62 + q), 37, { al, c: cc }); this.rect(rtl ? x - 62 - q - 17 : x + 62 + q, 45, 17 * h[n] / 720, 1, cc); q += 24; }
-    if (h.combo > 2) { const s = h.comboT > 94 ? 3 : 2, yy = 58; text(c, String(h.combo), rtl ? W - 8 : 8, yy, { al, sc: s, grad: ['#fff0a0', '#ff6a2a'] }); text(c, h.combo > 14 ? 'IMPARABLE' : h.combo > 8 ? 'BRUTAL' : 'GOLPES', rtl ? W - 8 : 8, yy + 17, { al, c: '#ffe14d' }); this.rect(rtl ? W - 8 - 40 * h.comboT / 100 : 8, yy + 26, 40 * h.comboT / 100, 1, '#ffe14d'); }
+    if (h.combo > 2) { const s = h.comboT > 94 ? 3 : 2, yy = 62; text(c, String(h.combo), rtl ? W - 8 : 8, yy, { al, sc: s, grad: ['#fff0a0', '#ff6a2a'] }); text(c, h.combo > 14 ? 'IMPARABLE' : h.combo > 8 ? 'BRUTAL' : 'GOLPES', rtl ? W - 8 : 8, yy + 17, { al, c: '#ffe14d' }); this.rect(rtl ? W - 8 - 40 * h.comboT / 100 : 8, yy + 26, 40 * h.comboT / 100, 1, '#ffe14d'); }
   }
   hud(g, frame) {
     const c = this.ctx; g.heroes.forEach((h, i) => { if (!h.out) this.heroHud(h, g, i); });
@@ -2921,7 +3015,7 @@ class Renderer {
   fatalityOverlay(g) {
     const { t, h } = g.cine, c = this.ctx, b = Math.min(22, t); this.rect(0, 0, W, b, '#000000'); this.rect(0, H - b, W, b, '#000000');
     if (t > 8 && t < 98) text(c, h.def.fatality, W / 2, H - 14, { al: 'c', c: h.def.color });
-    if (t > 106) { const k = clamp((t - 106) / 8, 0, 1), sc = 5; c.save(); c.translate(W / 2 + (Math.random() - 0.5) * (1 - k) * 12, 54); c.scale(2 - k, 2 - k); text(c, 'FATALITY', 0, -10, { al: 'c', sc, grad: ['#ff6a5a', '#a80a2a'], o: '#1a0008' }); c.restore(); }
+    if (t > 110) { const k = clamp((t - 110) / 8, 0, 1), sc = 5; c.save(); c.translate(W / 2 + (Math.random() - 0.5) * (1 - k) * 12, 54); c.scale(2 - k, 2 - k); text(c, 'FATALITY', 0, -10, { al: 'c', sc, grad: ['#ff6a5a', '#a80a2a'], o: '#1a0008' }); c.restore(); }
   }
 }
 
@@ -3033,19 +3127,20 @@ const SCENES = {
       if (taken) T('P1', x + 5, 25, { c: '#8af4ff' });
     });
     C(players > 1 ? `JUGADOR ${picking + 1}: ELIGE TU LUCHADOR` : 'ELIGE TU LUCHADOR', 6, { c: picking ? '#ffb03a' : '#8af4ff' });
-    const h = HEROES[picks[picking]]; C(h.bio, 166, { c: '#ffe14d' }); C(`ESPECIAL: ${h.special.name}   TECNICA: ${h.cmd.name}`, 177, { c: '#c8d8ff' });
+    const h = HEROES[picks[picking]]; C(`${h.passive.name}: ${h.passive.text}`, 166, { c: '#ffe14d' }); C(`ESPECIAL: ${h.special.name}   TECNICA: ${h.cmd.name}`, 177, { c: '#c8d8ff' });
     C(max > 1 ? `↑↓ NIVEL INICIAL: ${startLevel + 1} - ${LEVELS[startLevel].name}` : 'CADA ZONA LIBERADA QUEDA GUARDADA', 190, { c: '#5affb0' }); C(touch ? '← → ELEGIR   A: OK   B: VOLVER' : '← → ELEGIR    ENTER: PELEAR    ESC: VOLVER', 203, { c: '#a8a0d0' });
   },
 
   help(m) {
-    if (m.left || m.right || m.ok) { page = (page + (m.left ? 2 : 1)) % 3; audio.sfx('move'); } if (m.back) { audio.sfx('back'); go('title'); return; }
-    back('lab')(ctx, frame * 0.4, 24, 0.55); C(['CONTROLES', 'COMBOS Y TECNICAS', 'POTENCIADORES Y PUNTOS'][page], 10, { sc: 2, grad: ['#ffffff', '#5affb0'] });
+    if (m.left || m.right || m.ok) { page = (page + (m.left ? 3 : 1)) % 4; audio.sfx('move'); } if (m.back) { audio.sfx('back'); go('title'); return; }
+    back('lab')(ctx, frame * 0.4, 24, 0.55); C(['CONTROLES', 'COMBOS Y TECNICAS', 'POTENCIADORES', 'PUNTOS FUERTES'][page], 10, { sc: 2, grad: ['#ffffff', '#5affb0'] });
     const row = (a, b, i, c = '#ffe14d') => { T(a, 18, 32 + i * 12, { c }); T(b, 166, 32 + i * 12); };
     if (page === 0) { T('ACCION', 18, 32, { c: '#8a7ab8' }); T('1P', 108, 32, { c: '#8af4ff' }); T('P1 CO-OP', 180, 32, { c: '#8af4ff' }); T('P2 CO-OP', 246, 32, { c: '#ffb03a' }); T('MANDO', 330, 32, { c: '#ff8ad8' });
       [['MOVER', 'FLECHAS/WASD', 'WASD', 'FLECHAS', 'STICK'], ['SALTAR', 'ESPACIO', 'ESPACIO', '0 / O', 'A'], ['GOLPE', 'J / Z', 'F', '1 / J', 'X'], ['G. FUERTE', 'K / X', 'G', '2 / K', 'Y'], ['ESPECIAL', 'L / C', 'H', '3 / L', 'B'], ['BLOQUEO', 'I / SHIFT', 'R', '4 / I', 'LB RB'], ['FATALITY', 'U / V', 'T', '5 / U', 'LT RT'], ['PAUSA', 'ESC / P', '', '', 'START'], ['SONIDO', 'M', '', '', '']].forEach((r, i) => { const y = 46 + i * 13; if (i % 2) rect(12, y - 4, 360, 12, '#ffffff', 0.05); [18, 90, 180, 246, 330].forEach((x, j) => T(r[j], x, y, { c: j ? '#ffffff' : '#ffe14d' })); }); C('P2: TECLADO NUMERICO O LETRAS. MANTEN → PARA CORRER', 170, { c: '#c8d8ff' }); }
-    if (page === 1) [['BLOQUEO + → →', 'TELETRANSPORTE DETRAS DEL RIVAL'], ['...Y GOLPE', 'CRITICO: EL DOBLE DE DAÑO'], ['GOLPE x3', 'COMBO: DEJA MAREADO AL RIVAL'], ['MAREADO + FATALITY', 'REMATE: +1000, SALUD Y ENERGIA'], ['GOLPE x1-2 + FUERTE', 'CIERRA EL COMBO CON UN MAZAZO'], ['↓ → + GOLPE', 'TECNICA PROPIA (25 DE ENERGIA)'], ['CORRIENDO + GOLPE', 'EMBESTIDA QUE SIGUE EN COMBO'], ['CORRIENDO + FUERTE', 'DESLIZAMIENTO QUE ELEVA'], ['↑ + GOLPE, SALTO', 'GANCHO Y COMBO EN EL AIRE'], ['EN EL AIRE + FUERTE', 'PICADA CON ONDA DE CHOQUE'], ['↓ + GOLPE', 'BARRIDA    (↓ + SALTAR: BAJAR)'], ['BLOQUEO JUSTO', 'PARRY: DEVUELVE PROYECTILES']].forEach(([a, b], i) => row(a, b, i));
-    if (page === 2) [['♥ SALUD', '+40 DE VIDA', '#ff6a8a'], ['+ VIDA', 'UNA VIDA EXTRA', '#5aff7a'], ['> VELOCIDAD', '12 SEGUNDOS MAS RAPIDO', '#ffe14d'], ['# ESCUDO', '12 SEGUNDOS CON 60% MENOS DAÑO', '#7fffd0'], ['E ENERGIA', 'LLENA LA BARRA DE ESPECIAL', '#5ad0ff'], ['K KATANA', 'RAPIDA Y CON MAS ALCANCE', '#dfe8f8'], ['L LANZA', 'EL MAYOR ALCANCE', '#ffb03a'], ['M MAZO', 'LENTO, CASI EL DOBLE DE DAÑO', '#ff7a4a'], ['GUARDIAN CON ESCUDO', 'TELETRANSPORTATE A SU ESPALDA', '#7fe8ff'], ['MAS DE 9 GOLPES', 'LOS ENEMIGOS VALEN EL DOBLE', '#ffffff']].forEach(([a, b, c], i) => row(a, b, i, c));
-    C(`← PAGINA ${page + 1}/3 →      ESC: VOLVER`, 202, { c: '#a8a0d0' });
+    if (page === 1) [['BLOQUEO + → →', 'TELETRANSPORTE DETRAS DEL RIVAL'], ['...Y GOLPE', 'CRITICO: EL DOBLE DE DAÑO'], ['GOLPE x3', 'COMBO: DEJA MAREADO AL RIVAL'], ['FATALITY', 'PIDE LA BARRA LLENA (VER PAGINA 4)'], ['GOLPE x1-2 + FUERTE', 'CIERRA EL COMBO CON UN MAZAZO'], ['↓ → + GOLPE', 'TECNICA PROPIA (25 DE ENERGIA)'], ['CORRIENDO + GOLPE', 'EMBESTIDA QUE SIGUE EN COMBO'], ['CORRIENDO + FUERTE', 'DESLIZAMIENTO QUE ELEVA'], ['↑ + GOLPE, SALTO', 'GANCHO Y COMBO EN EL AIRE'], ['EN EL AIRE + FUERTE', 'PICADA CON ONDA DE CHOQUE'], ['↓ + GOLPE', 'BARRIDA    (↓ + SALTAR: BAJAR)'], ['BLOQUEO JUSTO', 'PARRY: DEVUELVE PROYECTILES']].forEach(([a, b], i) => row(a, b, i));
+    if (page === 2) [['♥ SALUD', '+40 DE VIDA', '#ff6a8a'], ['+ VIDA', 'UNA VIDA EXTRA', '#5aff7a'], ['> VELOCIDAD', '12 SEGUNDOS MAS RAPIDO', '#ffe14d'], ['# ESCUDO', '12 SEGUNDOS CON 60% MENOS DAÑO', '#7fffd0'], ['E ENERGIA', 'LLENA LA BARRA DE ESPECIAL', '#5ad0ff'], ['K L M ARMAS', 'KATANA, LANZA Y MAZO. SE ROMPEN CON EL USO', '#ffb03a'], ['GUARDIAN CON ESCUDO', 'TELETRANSPORTATE A SU ESPALDA', '#7fe8ff'], ['MAS DE 9 GOLPES', 'LOS ENEMIGOS VALEN EL DOBLE', '#ffffff']].forEach(([a, b, c], i) => row(a, b, i, c));
+    if (page === 3) { HEROES.forEach((h, i) => { T(h.name, 18, 32 + i * 21, { c: h.color }); T(`${h.passive.name}: FATALITY ${h.fatality}`, 60, 32 + i * 21); T(h.passive.text, 60, 41 + i * 21, { c: '#a8c8e8' }); }); [['KATANA', 'LA MAS RAPIDA. CADA CORTE DEJA SANGRANDO', 'DAÑO MODERADO', '#dfe8f8'], ['LANZA', 'EL MAYOR ALCANCE. PEGA FUERTE CON LA PUNTA', 'A CORTA DISTANCIA HACE MUCHO MENOS DAÑO', '#ffb03a'], ['MAZO', 'EL DOBLE DE DAÑO. DESTROZA GUARDIAS', 'LENTO Y DE POCO ALCANCE', '#ff7a4a']].forEach(([a, b, d, c], i) => { const y = 102 + i * 23; T(a, 18, y, { c }); T('+ ' + b, 60, y, { c: '#5affb0' }); T('- ' + d, 60, y + 9, { c: '#ff8a8a' }); }); C('LA FATALITY GASTA TODA LA BARRA. JEFES: CON 8% DE VIDA', 178, { c: '#ffe14d' }); }
+    C(`← PAGINA ${page + 1}/4 →      ESC: VOLVER`, 202, { c: '#a8a0d0' });
   },
 
   ranking(m) {
