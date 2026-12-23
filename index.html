@@ -2,95 +2,326 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Inicio — Proyectos</title>
-  <link rel="stylesheet" href="assets/css/home.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kevin Arias — Proyectos</title>
+  <meta name="description" content="Colección de proyectos web: juegos, chatbots, portafolio y clones de landing." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0a0a12;
+      --surface: rgba(255, 255, 255, 0.04);
+      --surface-hover: rgba(255, 255, 255, 0.07);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f4f4f8;
+      --text-muted: #9a9aad;
+      --accent: #7c6cff;
+      --accent-2: #4cc9f0;
+      --accent-3: #f72585;
+      --radius: 20px;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html { color-scheme: dark; }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: clamp(24px, 6vw, 64px) 20px;
+      position: relative;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Blobs de color de fondo */
+    .blob {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.35;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .blob-1 { width: 480px; height: 480px; background: var(--accent); top: -160px; left: -120px; }
+    .blob-2 { width: 400px; height: 400px; background: var(--accent-2); bottom: -140px; right: -100px; opacity: 0.22; }
+    .blob-3 { width: 300px; height: 300px; background: var(--accent-3); top: 40%; left: 70%; opacity: 0.14; }
+
+    /* Grilla sutil */
+    .grid-overlay {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(ellipse 90% 70% at 50% 30%, #000 30%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 30%, #000 30%, transparent 100%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .page {
+      width: 100%;
+      max-width: 1080px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Badge superior */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 7px 14px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+      backdrop-filter: blur(8px);
+    }
+    .badge .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 10px #4ade80;
+    }
+
+    h1 {
+      font-size: clamp(2.1rem, 6vw, 3.4rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 14px;
+      background: linear-gradient(120deg, #fff 30%, #a99fff 70%, #4cc9f0 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .lead {
+      color: var(--text-muted);
+      font-size: clamp(0.95rem, 2.5vw, 1.1rem);
+      max-width: 56ch;
+      line-height: 1.6;
+      margin-bottom: 44px;
+    }
+
+    /* Grilla de tarjetas */
+    .projects {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 24px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      color: inherit;
+      backdrop-filter: blur(12px);
+      transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      overflow: hidden;
+    }
+
+    /* Halo de color por tarjeta */
+    .card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(400px circle at var(--mx, 50%) var(--my, 0%), var(--halo, rgba(124,108,255,0.18)), transparent 65%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+
+    .card:hover, .card:focus-visible {
+      transform: translateY(-4px);
+      border-color: rgba(255, 255, 255, 0.2);
+      background: var(--surface-hover);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .card:hover::before, .card:focus-visible::before { opacity: 1; }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card-icon {
+      width: 46px;
+      height: 46px;
+      display: grid;
+      place-items: center;
+      font-size: 1.5rem;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--c1, var(--accent)), var(--c2, var(--accent-2)));
+      box-shadow: 0 8px 20px color-mix(in srgb, var(--c1, var(--accent)) 35%, transparent);
+    }
+
+    .card-arrow {
+      color: var(--text-muted);
+      font-size: 1.1rem;
+      transition: transform 0.2s ease, color 0.2s ease;
+    }
+    .card:hover .card-arrow { transform: translate(3px, -3px); color: var(--text); }
+
+    .card h2 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+
+    .tag {
+      display: inline-block;
+      align-self: flex-start;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    footer {
+      margin-top: 56px;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      text-align: center;
+      position: relative;
+      z-index: 1;
+    }
+    footer a { color: var(--text-muted); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+
+    a:focus-visible {
+      outline: 2px solid var(--accent-2);
+      outline-offset: 3px;
+      border-radius: var(--radius);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+      .card:hover { transform: none; }
+    }
+
+    @media (max-width: 480px) {
+      .projects { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-  <main class="wrap">
-   <style> :root{
-  --bg:#0b1220;
-  --card:#0f1724;
-  --accent:#38bdf8;
-  --muted:#9fb3c8;
-  --glass: rgba(255,255,255,0.03);
-}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
-body{background:linear-gradient(180deg,#061226 0%,#071826 100%);color:#eaf6ff;display:flex;align-items:center;justify-content:center;padding:32px}
-.wrap{width:100%;max-width:1100px}
-header{display:flex;flex-direction:column;gap:6px;margin-bottom:20px}
-h1{color:var(--accent);margin:0;font-size:1.6rem}
-.lead{color:var(--muted);margin:0;font-size:.95rem}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
-.card{display:flex;gap:14px;align-items:center;padding:16px;border-radius:12px;background:linear-gradient(180deg,var(--card), rgba(255,255,255,0.01));border:1px solid var(--glass);text-decoration:none;color:inherit;transition:transform .13s,box-shadow .13s}
-.card:hover{transform:translateY(-6px);box-shadow:0 14px 30px rgba(2,6,23,0.6)}
-.icon{width:64px;height:64px;border-radius:10px;padding:10px;background:linear-gradient(135deg,var(--accent),#ffb86b);display:block}
-h2{margin:0;font-size:1.02rem}
-.muted{margin:6px 0 0;color:var(--muted);font-size:.92rem}
-footer{margin-top:18px;color:var(--muted);text-align:center;font-size:.9rem}
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <div class="grid-overlay"></div>
 
-/* Responsive */
-@media (max-width:520px){
-  .icon{width:52px;height:52px}
-  .grid{gap:12px}
-}</style>
-    <header>
-      <h1>Proyectos</h1>
-      <p class="lead">Selecciona un proyecto para abrirlo (rutas relativas, listo para GitHub Pages).</p>
-    </header>
+  <main class="page">
+    <span class="badge"><span class="dot"></span> kevinarias.github.io</span>
+    <h1>Mis proyectos</h1>
+    <p class="lead">Juegos, chatbots y sitios web que construí. Elegí uno y ejecutalo directo en el navegador — todo corre en GitHub Pages.</p>
 
-    <section class="grid" role="list">
-      <a class="card" role="listitem" href="chess-chatbot/index.html" title="Abrir Chess Chatbot">
-        <img class="icon" src="https://images.unsplash.com/photo-1529699211952-734e80c4d42b?ixlib=rb-4.0.3&auto=format&fit=crop&w=100&h=100" alt="Imagen ajedrez">
-        <div>
-          <h2>Chess Chatbot</h2>
-          <p class="muted">chess-chatbot/index.html — Chat / recursos de ajedrez</p>
+    <section class="projects" aria-label="Listado de proyectos">
+      <a class="card" href="neon-fang/index.html" style="--c1:#a855f7; --c2:#ec4899; --halo:rgba(236,72,153,0.16)">
+        <div class="card-top">
+          <div class="card-icon" aria-hidden="true">⚔️</div>
+          <span class="card-arrow" aria-hidden="true">↗</span>
         </div>
+        <h2>Neon Fang</h2>
+        <p>Run &amp; gun retro con estética neón: diez niveles, jefes y modo cooperativo.</p>
+        <span class="tag">Juego</span>
       </a>
 
-      <a class="card" role="listitem" href="portfolio-/index.html" title="Abrir Portafolio">
-        <img class="icon" src="https://images.unsplash.com/photo-1554224155-6726b3ff858f?ixlib=rb-4.0.3&auto=format&fit=crop&w=100&h=100" alt="Imagen portafolio">
-        <div>
-          <h2>Portafolio</h2>
-          <p class="muted">portfolio-/index.html — Sitio personal / contacto</p>
+      <a class="card" href="out-of-tokens/index.html" style="--c1:#06b6d4; --c2:#3b82f6; --halo:rgba(6,182,212,0.16)">
+        <div class="card-top">
+          <div class="card-icon" aria-hidden="true">🤖</div>
+          <span class="card-arrow" aria-hidden="true">↗</span>
         </div>
+        <h2>Out of Tokens</h2>
+        <p>Co-op espacial con mascotas rescatadas, historia y jefes por planeta.</p>
+        <span class="tag">Juego</span>
       </a>
 
-      <a class="card" role="listitem" href="snake/snake-game.html" title="Abrir Snake">
-        <img class="icon" src="https://images.unsplash.com/photo-1558618666-fcd25c85cd64?ixlib=rb-4.0.3&auto=format&fit=crop&w=100&h=100" alt="Imagen snake">
-        <div>
-          <h2>Snake</h2>
-          <p class="muted">snake/snake-game.html — Juego clásico</p>
+      <a class="card" href="snake/snake-game.html" style="--c1:#22c55e; --c2:#84cc16; --halo:rgba(34,197,94,0.16)">
+        <div class="card-top">
+          <div class="card-icon" aria-hidden="true">🐍</div>
+          <span class="card-arrow" aria-hidden="true">↗</span>
         </div>
+        <h2>Snake</h2>
+        <p>La culebrita clásica con modos especiales: muros, enemigos y compresión.</p>
+        <span class="tag">Juego</span>
       </a>
 
-      <a class="card" role="listitem" href="neon-fang/index.html" title="Abrir Neon Fang">
-        <img class="icon" src="https://images.unsplash.com/photo-1542751371-adc38448a05e?ixlib=rb-4.0.3&auto=format&fit=crop&w=100&h=100" alt="Imagen neon fang">
-        <div>
-          <h2>Neon Fang</h2>
-          <p class="muted">neon-fang/index.html — Juego run & gun retro con co-op</p>
+      <a class="card" href="chess-chatbot/index.html" style="--c1:#f59e0b; --c2:#f97316; --halo:rgba(245,158,11,0.14)">
+        <div class="card-top">
+          <div class="card-icon" aria-hidden="true">♟️</div>
+          <span class="card-arrow" aria-hidden="true">↗</span>
         </div>
+        <h2>Chess Chatbot</h2>
+        <p>Chat y recursos de ajedrez con un asistente conversacional.</p>
+        <span class="tag">Chatbot</span>
       </a>
 
-      <a class="card" role="listitem" href="out-of-tokens/index.html" title="Abrir Out of Tokens">
-        <img class="icon" src="https://images.unsplash.com/photo-1614732414444-096e5f1122d5?ixlib=rb-4.0.3&auto=format&fit=crop&w=100&h=100" alt="Imagen out of tokens">
-        <div>
-          <h2>Out of Tokens</h2>
-          <p class="muted">out-of-tokens/index.html — Juego co-op con mascotas y 10 niveles</p>
+      <a class="card" href="portfolio-/index.html" style="--c1:#8b5cf6; --c2:#6366f1; --halo:rgba(139,92,246,0.16)">
+        <div class="card-top">
+          <div class="card-icon" aria-hidden="true">👋</div>
+          <span class="card-arrow" aria-hidden="true">↗</span>
         </div>
+        <h2>Portafolio</h2>
+        <p>Sitio personal con proyectos, experiencia y contacto.</p>
+        <span class="tag">Sitio</span>
       </a>
 
-      <a class="card" role="listitem" href="talentotech-clone/index.html" title="Abrir Talento Tech (clone)">
-        <img class="icon" src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?ixlib=rb-4.0.3&auto=format&fit=crop&w=100&h=100" alt="Imagen talento tech">
-        <div>
-          <h2>Talento Tech (clone)</h2>
-          <p class="muted">talentotech-clone/index.html — Landing informativa</p>
+      <a class="card" href="talentotech-clone/index.html" style="--c1:#ef4444; --c2:#f43f5e; --halo:rgba(239,68,68,0.14)">
+        <div class="card-top">
+          <div class="card-icon" aria-hidden="true">🎓</div>
+          <span class="card-arrow" aria-hidden="true">↗</span>
         </div>
+        <h2>Talento Tech (clone)</h2>
+        <p>Clon de la landing informativa del programa Talento Tech.</p>
+        <span class="tag">Landing</span>
       </a>
     </section>
-
-    <footer>Listo para GitHub Pages — los enlaces usan rutas relativas.</footer>
   </main>
+
+  <footer>
+    <p>Hecho con GitHub Pages · <a href="https://github.com/Kevin-Arias-Lizarazo/kevinarias.github.io">ver código</a></p>
+  </footer>
+
+  <script>
+    // Halo que sigue el cursor dentro de cada tarjeta
+    document.querySelectorAll('.card').forEach(card => {
+      card.addEventListener('pointermove', e => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+        card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+      });
+    });
+  </script>
 </body>
 </html>
