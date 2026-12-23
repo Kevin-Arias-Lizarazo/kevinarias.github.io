@@ -752,20 +752,20 @@
       <h2>Game Over</h2>
       <p>Puntaje Final: <span id="finalScore">0</span></p>
       <p>Longitud Final: <span id="finalLength">0</span></p>
-      <button onclick="resetGame()"><span>🔄 Jugar de Nuevo</span></button>
+      <button onclick="resetGame(); startGame();"><span>🔄 Jugar de Nuevo</span></button>
     </div>
   </div>
 
   <script>
-    // Configuración del canvas
+    // Configuración del canvas: tamaño lógico fijo (30x30 celdas).
+    // El escalado responsive lo hace CSS (max-width/height:auto), así el
+    // tablero lógico nunca se desincroniza al cambiar el tamaño de la ventana.
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     const gridSize = 20;
-    let canvasSize = Math.min(window.innerWidth - 60, 600);
-    canvasSize = Math.floor(canvasSize / gridSize) * gridSize;
-    canvas.width = canvasSize;
-    canvas.height = canvasSize;
-    const tileCount = canvasSize / gridSize;
+    const tileCount = 30;
+    canvas.width = tileCount * gridSize;
+    canvas.height = tileCount * gridSize;
 
     // Variables del juego
     let snake = [{ x: 10, y: 10 }];
@@ -810,14 +810,6 @@
       gameSpeed = speeds[e.target.value];
     });
 
-    // Redimensionar canvas en respuesta a cambios de ventana
-    window.addEventListener('resize', () => {
-      let newSize = Math.min(window.innerWidth - 60, 600);
-      newSize = Math.floor(newSize / gridSize) * gridSize;
-      canvas.width = newSize;
-      canvas.height = newSize;
-    });
-
     function updateModeDisplay () {
       const modeNames = {
         classic: 'Clásico',
@@ -860,9 +852,16 @@
       }
     }
 
-    function changeDirection (newDir) {
+    function setDirection (newDir) {
       if (!gameRunning || gamePaused) return;
+      // Prevenir reversa comparando contra la dirección ya en cola para este
+      // tick (nextDirection), no contra la del tick anterior, para no bloquear
+      // giros legítimos en cadena.
+      if (snake.length > 1 && newDir.x === -nextDirection.x && newDir.y === -nextDirection.y) return;
+      nextDirection = newDir;
+    }
 
+    function changeDirection (newDir) {
       const dirs = {
         'up': { x: 0, y: -1 },
         'down': { x: 0, y: 1 },
@@ -870,17 +869,10 @@
         'right': { x: 1, y: 0 }
       };
 
-      if (dirs[newDir]) {
-        // Prevenir movimiento opuesto
-        if (direction.x !== -dirs[newDir].x || direction.y !== -dirs[newDir].y) {
-          nextDirection = dirs[newDir];
-        }
-      }
+      if (dirs[newDir]) setDirection(dirs[newDir]);
     }
 
     function handleKeyPress (e) {
-      if (!gameRunning || gamePaused) return;
-
       const keyDirs = {
         'ArrowUp': { x: 0, y: -1 },
         'ArrowDown': { x: 0, y: 1 },
@@ -889,10 +881,7 @@
       };
 
       if (keyDirs[e.key]) {
-        // Prevenir movimiento opuesto
-        if (direction.x !== -keyDirs[e.key].x || direction.y !== -keyDirs[e.key].y) {
-          nextDirection = keyDirs[e.key];
-        }
+        setDirection(keyDirs[e.key]);
         e.preventDefault();
       }
     }
@@ -901,6 +890,7 @@
       if (gameRunning) return;
       gameRunning = true;
       gamePaused = false;
+      document.getElementById('pauseBtn').innerHTML = '<span>⏸️ Pausar</span>';
       resetGameState();
       gameLoop();
     }
@@ -908,6 +898,7 @@
     function togglePause () {
       if (!gameRunning) return;
       gamePaused = !gamePaused;
+      document.getElementById('pauseBtn').innerHTML = gamePaused ? '<span>▶️ Continuar</span>' : '<span>⏸️ Pausar</span>';
       if (!gamePaused) {
         gameLoop();
       }
@@ -916,6 +907,7 @@
     function resetGame () {
       gameRunning = false;
       gamePaused = false;
+      document.getElementById('pauseBtn').innerHTML = '<span>⏸️ Pausar</span>';
       resetGameState();
       document.getElementById('gameOver').classList.remove('active');
       draw();
@@ -961,12 +953,21 @@
           }
         }
 
-        // Verificar que no esté en un muro
+        // Verificar que no esté en un muro activo
         for (let wall of walls) {
           if (wall.x === food.x && wall.y === food.y) {
             validPosition = false;
             break;
           }
+        }
+
+        // Verificar que no esté en un muro o enemigo en previsualización
+        // (si caen encima, la comida quedaría inalcanzable)
+        if (upcomingWall && upcomingWall.x === food.x && upcomingWall.y === food.y) {
+          validPosition = false;
+        }
+        if (upcomingEnemy && upcomingEnemy.x === food.x && upcomingEnemy.y === food.y) {
+          validPosition = false;
         }
 
         attempts++;
@@ -1001,12 +1002,15 @@
           validPosition = false;
         }
 
-        // Verificar que no esté en un muro
+        // Verificar que no esté en un muro activo o próximo
         for (let wall of walls) {
           if (wall.x === upcomingEnemy.x && wall.y === upcomingEnemy.y) {
             validPosition = false;
             break;
           }
+        }
+        if (upcomingWall && upcomingWall.x === upcomingEnemy.x && upcomingWall.y === upcomingEnemy.y) {
+          validPosition = false;
         }
 
         attempts++;
@@ -1047,6 +1051,9 @@
         if (enemy && enemy.x === upcomingWall.x && enemy.y === upcomingWall.y) {
           validPosition = false;
         }
+        if (upcomingEnemy && upcomingEnemy.x === upcomingWall.x && upcomingEnemy.y === upcomingWall.y) {
+          validPosition = false;
+        }
 
         // Verificar que no se superponga con otros muros
         for (let existingWall of walls) {
@@ -1077,30 +1084,45 @@
         y: snake[0].y + direction.y
       };
 
-      // Verificar colisiones con muros
-      for (let wall of walls) {
-        if (head.x === wall.x && head.y === wall.y) {
-          handleCollision();
-          return;
-        }
-      }
-
-      // Verificar colisión con bordes
+      // Detectar bloqueo: bordes, muros o el propio cuerpo.
+      // La cola no cuenta como obstáculo si no se va a comer (ese segmento
+      // se libera en este mismo tick), salvo que la nueva cabeza coma y la
+      // cola permanezca.
+      let blockedBy = null;
       if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
-        handleCollision();
-        return;
-      }
-
-      // Verificar colisión consigo misma
-      for (let segment of snake) {
-        if (head.x === segment.x && head.y === segment.y) {
-          handleCollision();
-          return;
+        blockedBy = 'border';
+      } else {
+        for (let wall of walls) {
+          if (head.x === wall.x && head.y === wall.y) {
+            blockedBy = 'wall';
+            break;
+          }
+        }
+        if (!blockedBy) {
+          const willEat = head.x === food.x && head.y === food.y;
+          const bodyToCheck = willEat ? snake : snake.slice(0, -1);
+          for (let segment of bodyToCheck) {
+            if (head.x === segment.x && head.y === segment.y) {
+              blockedBy = 'self';
+              break;
+            }
+          }
         }
       }
 
-      // Modo compresión: si hay colisión, activar compresión
-      if (compressionMode && compressionTimer > 0) {
+      if (blockedBy) {
+        if (gameMode !== 'compression') {
+          gameOver();
+          return;
+        }
+        // Modo compresión: la serpiente queda apretada y tiene un tiempo
+        // limitado para salir. Mientras está bloqueada el temporizador corre
+        // y la serpiente se va comprimiendo (pierde segmentos).
+        if (!compressionMode) {
+          compressionMode = true;
+          compressionTimer = 300; // 300 frames para resolver
+          document.getElementById('compressionWarning').classList.add('active');
+        }
         compressionTimer--;
         if (compressionTimer % 10 === 0 && snake.length > 1) {
           snake.pop(); // Eliminar un segmento cada 10 frames
@@ -1109,7 +1131,17 @@
           gameOver();
           return;
         }
-      } else {
+        if (blockedBy === 'border') {
+          // Contra el borde se desliza a la celda válida más cercana para
+          // poder girar y escapar.
+          head.x = Math.max(0, Math.min(tileCount - 1, head.x));
+          head.y = Math.max(0, Math.min(tileCount - 1, head.y));
+        } else {
+          // Contra un muro o su cuerpo: no avanza este tick.
+          return;
+        }
+      } else if (compressionMode) {
+        // Se movió libremente: salió del aprieto y se libera la compresión.
         compressionMode = false;
         document.getElementById('compressionWarning').classList.remove('active');
       }
@@ -1187,26 +1219,12 @@
       updateScore();
     }
 
-    function handleCollision () {
-      if (gameMode === 'compression') {
-        compressionMode = true;
-        compressionTimer = 300; // 300 frames para resolver
-        document.getElementById('compressionWarning').classList.add('active');
-        // Mover la cabeza fuera del borde/obstáculo
-        const head = snake[0];
-        if (head.x < 0) head.x = 0;
-        if (head.x >= tileCount) head.x = tileCount - 1;
-        if (head.y < 0) head.y = 0;
-        if (head.y >= tileCount) head.y = tileCount - 1;
-      } else {
-        gameOver();
-      }
-    }
-
     function gameOver () {
       gameRunning = false;
       document.getElementById('finalScore').textContent = score;
       document.getElementById('finalLength').textContent = snake.length;
+      document.getElementById('compressionWarning').classList.remove('active');
+      document.getElementById('enemyWarning').classList.remove('active');
       document.getElementById('gameOver').classList.add('active');
       stopAudio();
     }
