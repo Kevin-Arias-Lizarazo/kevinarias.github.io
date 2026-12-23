@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sprite sheet</title>
+<body style="margin:0;background:#3a4460"><canvas id="c" width="640" height="360" style="width:1280px;image-rendering:pixelated"></canvas>
+<script type="module">
+import { drawRig } from './src/gfx/heroes.js';
+import { art } from './src/gfx/critters.js';
+const g = document.getElementById('c').getContext('2d'); let y = 48;
+for (const id of ['prompt', 'semi', 'mono', 'patch']) {
+  let x = 26, n = 0;
+  for (const pose of ['idle', 'run', 'run', 'run', 'run', 'jump', 'crouch', 'hurt']) { drawRig(g, id, x, y, { pose, f: n++ * 2 }); x += 40; }
+  [0, -45, -90, 45, 90, 0].forEach((deg, k) => { const a = (deg * Math.PI) / 180; drawRig(g, id, x, y, { pose: 'idle', gun: ['std', 'spread', 'laser', 'flame', 'rocket', 'homing'][k], ax: Math.cos(a), ay: Math.sin(a) }); x += 46; });
+  y += 52;
+}
+let x = 20;
+for (const id of ['trooper', 'shield', 'grenadier', 'sniper', 'astro']) { drawRig(g, id, x, y, { pose: id === 'astro' ? 'fly' : 'run', f: 1 }); x += 42; }
+for (const n of ['bug', 'drone', 'diver', 'bat', 'batSleep', 'frog', 'mutant', 'mini']) { g.drawImage(art(n, 1), x, y - 32); x += art(n).width + 4; }
+const row = (list, f) => { y += 50; x = 4; for (const n of list) { g.drawImage(art(n, f), x, y - 46); x += art(n).width + 3; } };
+row(['buggy', 'tank', 'turretBase', 'turretHead', 'snowball', 'shieldPlate', 'heroDrone', 'coin', 'gem', 'heal', 'life', 'speed', 'shield', 'crate', 'barrel', 'pod'], 0);
+row(['flag', 'crusher', 'tube', 'stal', 'mine', 'seed', 'rock', 'bomb', 'ticket', 'shell', 'acid', 'missile', 'sand', 'icicle', 'gold', 'invoice', 'panic'], 1);
+window.ready = true;
+</script>

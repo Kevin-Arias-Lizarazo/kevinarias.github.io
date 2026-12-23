@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>scenery preview</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  canvas { display: block; width: 960px; height: 540px; image-rendering: pixelated; }
+  #info { position: absolute; left: 0; top: 540px; color: #ccc; font: 12px monospace; }
+</style>
+</head>
+<body>
+<canvas id="c" width="480" height="270"></canvas>
+<div id="info"></div>
+<script type="module">
+// Dev page: ?level=0..9&x=PX&y=PX[&t=frame][&live=1][&hero=0][&perf=1]
+import { buildLevel } from './src/sim/levels.js';
+import { makeScenery, makeSky } from './src/gfx/scenery.js';
+
+const q = new URLSearchParams(location.search);
+if (q.get('sheet') === '1') {
+  // contact sheet: all ten planets at 1x, two per row
+  const cv = document.getElementById('c'); cv.width = 960; cv.height = 1350; cv.style.width = '960px'; cv.style.height = '1350px';
+  const big = cv.getContext('2d'), off = document.createElement('canvas'); off.width = 480; off.height = 270;
+  const o = off.getContext('2d');
+  for (let i = 0; i < 10; i++) {
+    const lv = buildLevel(i), sc = makeScenery(lv), x = Math.round(+(q.get('x') ?? 0) * (lv.map.w - 480)), y = lv.map.h - 270;
+    sc.back(o, x, y, 120); if (q.get('tiles') !== '0') sc.tiles(o, x, y, 120); sc.front(o, x, y, 120);
+    big.drawImage(off, (i % 2) * 480, Math.floor(i / 2) * 270);
+  }
+  window.ready = true;
+  throw new Error('sheet done');
+}
+const L = buildLevel(+(q.get('level') ?? 0));
+const ctx = document.getElementById('c').getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const t0 = performance.now();
+const sc = makeScenery(L);
+const initMs = performance.now() - t0;
+const maxY = Math.max(0, L.map.h - 270);
+let camX = Math.round(+(q.get('x') ?? 0)), camY = Math.round(q.has('y') ? +q.get('y') : maxY), t = +(q.get('t') ?? 120);
+const hero = q.get('hero') !== '0';
+
+function heroes() {
+  // 14x34 placeholders standing on the floor near the screen centre, for scale and contrast
+  for (const [sx, col] of [[200, '#f4d040'], [262, '#40c8f4']]) {
+    const tx = Math.floor((camX + sx + 7) / 16);
+    let ty = 0; while (ty < L.map.rows && !(L.map.at(tx, ty) === 1 || L.map.at(tx, ty) >= 5 || L.map.at(tx, ty) === 2) || (ty * 16 - camY < 40 && ty < L.map.rows - 1)) ty++;
+    const y = ty * 16 - camY - 34;
+    ctx.fillStyle = '#120c1e'; ctx.fillRect(sx - 1, y - 1, 16, 36);
+    ctx.fillStyle = col; ctx.fillRect(sx, y, 14, 34);
+    ctx.fillStyle = '#fff'; ctx.fillRect(sx + 8, y + 6, 4, 3);
+  }
+}
+const menuSky = q.get('sky') === '1' ? makeSky(L.id) : null;
+function frame() {
+  if (menuSky) { menuSky.draw(ctx, camX, t); return; }
+  sc.back(ctx, camX, camY, t);
+  if (q.get('tiles') !== '0') sc.tiles(ctx, camX, camY, t);
+  if (hero) heroes();
+  sc.front(ctx, camX, camY, t);
+}
+const tf = performance.now();
+frame();
+const firstMs = performance.now() - tf;
+
+let info = `level ${L.id} init ${initMs.toFixed(1)}ms first-frame ${firstMs.toFixed(1)}ms`;
+if (q.get('perf') !== '0') {
+  // warm every chunk along the level, timing creation, then time steady frames
+  const tc = performance.now(); let n = 0, worst = 0;
+  for (let x = 0; x < L.map.w; x += 256) { const a = performance.now(); sc.tiles(ctx, x, maxY, 0); if (n) worst = Math.max(worst, performance.now() - a); n++; }
+  const chunkAll = performance.now() - tc;
+  info += ` worst-chunk ${worst.toFixed(1)}ms`;
+  const N = 300, ts = performance.now();
+  for (let i = 0; i < N; i++) { const x = (i * 7) % Math.max(1, L.map.w - 480); sc.back(ctx, x, maxY, i); sc.tiles(ctx, x, maxY, i); sc.front(ctx, x, maxY, i); }
+  const per = (performance.now() - ts) / N;
+  info += ` chunks(all) ${chunkAll.toFixed(1)}ms over ${n} views, frame ${per.toFixed(3)}ms`;
+  frame();
+}
+document.getElementById('info').textContent = info;
+document.title = info;
+window.perfInfo = info;
+
+if (q.get('live') === '1') {
+  const keys = {};
+  addEventListener('keydown', (e) => (keys[e.key] = true));
+  addEventListener('keyup', (e) => (keys[e.key] = false));
+  const loop = () => {
+    t++;
+    if (keys.ArrowRight) camX += 3; if (keys.ArrowLeft) camX = Math.max(0, camX - 3);
+    if (keys.ArrowUp) camY = Math.max(0, camY - 2); if (keys.ArrowDown) camY = Math.min(maxY, camY + 2);
+    frame(); requestAnimationFrame(loop);
+  };
+  loop();
+}
+window.ready = true;
+</script>
+</body>
+</html>

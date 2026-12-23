@@ -1,0 +1,13 @@
+{
+  "name": "out-of-tokens",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Retro run & gun: the developer ran out of tokens, so his agents cross the galaxy to get more credits.",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

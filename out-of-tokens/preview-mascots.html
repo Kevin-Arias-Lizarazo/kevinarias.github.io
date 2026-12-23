@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Bocetos de mascotas</title>
+<style>body{margin:0;background:#07051a}canvas{display:block;width:100%;max-width:1360px;margin:auto;image-rendering:pixelated}</style>
+<canvas id="c" width="680" height="470"></canvas>
+<script type="module">
+import { MASCOTS } from './src/sim/mascots.js';
+import { mascotSprite } from './src/gfx/mascots.js';
+import { drawRig } from './src/gfx/heroes.js';
+import { makeSky } from './src/gfx/scenery.js';
+import { text, panel, wrap } from './src/gfx/font.js';
+import { glow } from './src/gfx/sculpt.js';
+const g = document.getElementById('c').getContext('2d'), sky = makeSky('jungle'); let t = 0;
+
+function capsule(x, y, id) {
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5; g.drawImage(glow(28, '#ff4060'), x - 28, y - 30); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#120c1e'; g.fillRect(x - 19, y - 22, 38, 42); g.fillStyle = '#2a2048'; g.fillRect(x - 17, y - 17, 34, 33); g.drawImage(mascotSprite(id, t / 26, 'sad'), x - 17, y - 18);
+  g.fillStyle = '#ff8fa030'; g.fillRect(x - 17, y - 17, 34, 33); g.fillStyle = '#ffffff70'; g.fillRect(x - 14, y - 14, 2, 22); g.fillRect(x - 11, y - 14, 1, 12); for (const yy of [y - 22, y + 15]) { g.fillStyle = '#6c7088'; g.fillRect(x - 19, yy, 38, 5); g.fillStyle = '#a8b0c8'; g.fillRect(x - 19, yy, 38, 1); } g.fillStyle = t % 40 < 20 ? '#ff5050' : '#5a2030'; g.fillRect(x + 13, y - 20, 3, 2);
+}
+function draw() {
+  t++; g.imageSmoothingEnabled = false; g.fillStyle = '#0d0920'; g.fillRect(0, 0, 680, 470);
+  text(g, 'BOCETOS: LAS IA PRISIONERAS', 340, 9, '#fff', { s: 2, align: 0.5, grad: ['#fff6d0', '#ffd75e', '#ff9a3a', '#e0506a'] });
+  MASCOTS.forEach((m, i) => {
+    const x = 8 + (i % 5) * 134, y = 32 + (i > 4 ? 172 : 0); panel(g, x, y, 128, 166, { fill: '#1a1438' });
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.4; g.drawImage(glow(40, '#7a5aff'), x + 2, y + 4); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    g.drawImage(mascotSprite(m.id, t / 14, t % 260 > 190 ? 'happy' : 'idle'), x + 6, y + 8, 68, 68); capsule(x + 100, y + 46, m.id);
+    text(g, 'LIBRE', x + 40, y + 80, '#7dff9a', { align: 0.5 }); text(g, 'PRISIONERA', x + 97, y + 80, '#ff8fa0', { align: 0.5 });
+    text(g, m.name, x + 64, y + 95, '#ffd75e', { align: 0.5 }); text(g, `guiño a ${m.wink}`, x + 64, y + 106, '#8a82b8', { align: 0.5, outline: null });
+    wrap(m.trait, 116).forEach((l, k) => text(g, l, x + 64, y + 120 + k * 10, '#e8e4ff', { align: 0.5, outline: null })); text(g, `"${m.say}"`, x + 64, y + 152, '#7df9ff', { align: 0.5, outline: null });
+  });
+  g.save(); g.beginPath(); g.rect(8, 380, 664, 82); g.clip(); g.translate(8, 250); sky.draw(g, t * 0.4, t); g.translate(480, 0); sky.draw(g, t * 0.4 + 480, t); g.restore();
+  g.fillStyle = '#2c1c30'; g.fillRect(8, 448, 664, 14); g.fillStyle = '#7ac84a'; g.fillRect(8, 447, 664, 2); text(g, 'TAMAÑO REAL EN EL JUEGO', 16, 386, '#fff');
+    ['prompt', 'semi', 'mono', 'patch', 'prompt'].forEach((h, k) => { const x = 104 + k * 130; drawRig(g, h, x, 448, { pose: 'run', f: t / 5 + k }); [k * 2, k * 2 + 1].forEach((n, j) => { const id = MASCOTS[n].id, up = MASCOTS[n].fly; g.drawImage(mascotSprite(id, t / 8 + j), x - 52 - j * 34, up ? 398 + Math.round(Math.sin(t / 14 + j) * 3) : 416); }); });
+  window.ready = true; requestAnimationFrame(draw);
+}
+draw();
+</script>
+</html>

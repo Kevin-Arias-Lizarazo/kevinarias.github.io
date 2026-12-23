@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Boss sheet</title>
+<body style="margin:0;background:#3a4460"><canvas id="c" width="860" height="520" style="width:1720px;image-rendering:pixelated"></canvas>
+<script type="module">
+import { bossSprite, BOSS_SPRITES } from './src/gfx/bossart.js';
+const g = document.getElementById('c').getContext('2d'); let x = 2, y = 2, rowH = 0;
+for (const n of BOSS_SPRITES) { const s = bossSprite(n); if (x + s.width > 858) { x = 2; y += rowH + 2; rowH = 0; } g.drawImage(s, x, y); x += s.width + 3; rowH = Math.max(rowH, s.height); }
+window.ready = true;
+</script>

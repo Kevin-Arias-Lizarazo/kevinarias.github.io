@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#07051a">
+<title>OUT OF TOKENS</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07051a; overflow: hidden; overscroll-behavior: none; }
+  body { display: grid; place-items: center; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #game { display: block; image-rendering: pixelated; touch-action: none; outline: none; }
+  .crt { position: fixed; pointer-events: none; background-image: linear-gradient(#0000 60%, #0006 60%); }
+  .crt[hidden] { display: none; }
+  #turn { display: none; position: fixed; inset: auto 0 12% 0; text-align: center; color: #a8a0d0; font: 16px monospace; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="OUT OF TOKENS, videojuego run and gun"></canvas>
+<p id="turn">Girá el celular para jugar mejor</p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
