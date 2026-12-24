@@ -10,7 +10,7 @@ Juegos, chatbots y sitios web que corren directo en el navegador, sin instalar n
 
 | Proyecto | Qué es | Abrir |
 | --- | --- | --- |
-| **Neon Fang** | Juego de pelea y plataformas en pixel art: 3 luchadores, 10 niveles, 10 jefes y cooperativo local | [Jugar](https://kevin-arias-lizarazo.github.io/kevinarias.github.io/neon-fang/) |
+| **Neon Fang** | Juego de pelea y plataformas en pixel art: 3 luchadores, 20 niveles, 11 jefes que pelean solos, en pareja o con escudo, y cooperativo local | [Jugar](https://kevin-arias-lizarazo.github.io/kevinarias.github.io/neon-fang/) |
 | **Out of Tokens** | Run & gun espacial cooperativo, con mascotas para rescatar, historia y un jefe por planeta | [Jugar](https://kevin-arias-lizarazo.github.io/kevinarias.github.io/out-of-tokens/) |
 | **Snake** | La culebrita clásica con modos especiales: muros, enemigos y compresión | [Jugar](https://kevin-arias-lizarazo.github.io/kevinarias.github.io/snake/snake-game.html) |
 | **Chess Chatbot** | Chat y recursos de ajedrez con un asistente conversacional | [Abrir](https://kevin-arias-lizarazo.github.io/kevinarias.github.io/chess-chatbot/) |
@@ -19,7 +19,7 @@ Juegos, chatbots y sitios web que corren directo en el navegador, sin instalar n
 
 ## Destacado: Neon Fang
 
-La Hollow Corp drenó la Chispa creativa de las diez zonas de Fangea, y tres luchadores van a recuperarla a golpes. Se juega con teclado, mando o pantalla táctil, y el primer nivel enseña todos los movimientos.
+La Hollow Corp drenó la Chispa creativa de Fangea, y tres luchadores van a recuperarla a golpes. Se juega con teclado, mando o pantalla táctil, y el primer nivel enseña todos los movimientos.
 
 ![Fatality de Volt en Neon Fang](assets/neon-fang-fatality.png)
 

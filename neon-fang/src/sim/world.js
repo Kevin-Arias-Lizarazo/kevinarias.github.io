@@ -12,7 +12,7 @@ export class World {
     this.lock = null; // boss arena bounds {x0,x1}
     this.time = 0;
     this.movers = def.movers.map((m) => ({ ...m, x0: m.x, y0: m.y, dx: 0, dy: 0, py: m.y, fallT: 0, vy: 0 }));
-    this.hazards = def.hazards.map((h) => ({ ...h, t: 0 }));
+    this.hazards = def.hazards.map((h) => ({ ...h, t: 0, x0: h.x }));
   }
 
   tile(c, r) {
@@ -64,14 +64,14 @@ export class World {
       }
       m.dx = m.x - ox; m.dy = m.y - m.py;
     }
-    for (const z of this.hazards) z.t++;
+    for (const z of this.hazards) { z.t++; if (z.sway) z.x = z.x0 + Math.sin(this.time * 0.018 + (z.phase ?? 0)) * z.sway; }
   }
 }
 
 export function moveBody(e, w, opt = {}) {
   e.vy = Math.min(e.vy + GRAV * w.def.gravity * (e.gravMul ?? 1), MAXFALL);
   if (e.ride) { shiftX(e, w, e.ride.dx); e.y = e.ride.y - e.h; }
-  if (e.onGround && (e.ground === '>' || e.ground === '<')) shiftX(e, w, e.ground === '>' ? 0.85 : -0.85);
+  if (e.onGround && (e.ground === '>' || e.ground === '<')) shiftX(e, w, (e.ground === '>' ? 0.85 : -0.85) * (w.def.belt ?? 1));
   e.wall = shiftX(e, w, e.vx);
   // vertical
   const prev = e.y + e.h;

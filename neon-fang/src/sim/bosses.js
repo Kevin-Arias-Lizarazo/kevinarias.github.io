@@ -95,6 +95,12 @@ export const BOSSES = {
     talon(b, g) { const p = b.t % 60; if (p === 12) { b.vy = -5.4; g.sfx('jump'); aim(b); } if (p < 12) act(b, 'crouch'); else if (p < 34) { act(b, 'flip'); b.vx = 0; } else if (p === 34) { aim(b); b.vx = b.face * 5; b.air = b.vx; b.vy = 5; g.sfx('dash'); } if (p >= 34) { if (!b.onGround) { b.vx = b.air; b.vy = 5; act(b, 'air', 6); g.enemyMelee(b, { x: b.x - 6, y: b.y + 6, w: b.w + 12, h: b.h - 4 }, 13, true); } else { b.vx = 0; act(b, 'land'); } } if (b.t > 116) b.next(); },
     orbs(b, g) { b.vx = 0; act(b, 'cast'); if (b.t === 24 || b.t === 48) { g.shot({ x: cx(b) + b.face * 12, y: b.y + 6, vx: b.face * 1.4, vy: -1.4, kind: 'plasma', dmg: 10, r: 6, life: 170, homing: 0.05, max: 2, hp: 1 }); g.sfx('eshoot'); } if (b.t > 84) b.next(); },
   } }),
+  // the hero's own shadow, met halfway
+  eco: F({ name: 'TU REFLEJO', title: 'LA SOMBRA DEL ESPEJO', hp: 860, color: '#b85aff', moves: ['shift', 'mirrorcut', 'flurry'], speed: 2.5, reach: 38, dmg: 12, h: 30, idle: 14, states: {
+    shift(b, g) { BOSSES.centinela.states.shift(b, g); },
+    flurry(b, g) { BOSSES.serpiente.states.flurry(b, g); },
+    mirrorcut(b, g) { if (b.t === 1) g.fx({ k: 'nova', x: cx(b), y: cy(b), color: '#b85aff', life: 20, r: 40 }); BOSSES.devorador.states.dashcut(b, g); },
+  } }),
   devorador: F({ name: 'EL DEVORADOR', title: 'EL REY SIN FONDO', hp: 1500, h: 36, color: '#ff3a5a', phases: 3, moves: ['cards', 'dashcut', 'shift'], speed: 2.2, reach: 42, dmg: 13, idle: 20, score: 15000, states: {
     // ---- phase 1: duelist
     cards(b, g) { if (b.t === 14) { b.vy = -6.6; g.sfx('jump'); } act(b, b.t < 14 ? 'crouch' : b.t < 66 ? 'cast' : 'land'); b.vx = 0; if (b.t > 28 && b.t < 64) { b.vy = 0; if (b.t % 9 === 0) { const a = Math.atan2(cy(b.hero()) - cy(b), cx(b.hero()) - cx(b)); for (const s of [-0.2, 0.2]) g.shot({ x: cx(b), y: cy(b), vx: Math.cos(a + s) * 3, vy: Math.sin(a + s) * 3, kind: 'coin', dmg: 9, r: 4, life: 130 }); g.sfx('swing'); } } if (b.t > 104) b.next(); },
@@ -115,11 +121,12 @@ export const BOSSES = {
 };
 const PHASES = { 2: { moves: ['hands', 'army', 'crown'], boost: 1.1 }, 3: { moves: ['suction', 'flurry', 'abyss', 'dashcut'], boost: 1.3 } };
 
-export function makeBoss(kind, g) {
+// o: x offset from the default spot, hp multiplier, ward (energy shield)
+export function makeBoss(kind, g, o = {}) {
   const d = BOSSES[kind], a = g.arena;
   const b = {
-    kind, def: d, isBoss: true, bounded: true, w: d.w, h: d.h, x: a.x1 - d.w - 60, y: a.floor - d.h, vx: 0, vy: 0, face: -1, dir: -1, onGround: true,
-    hp: d.hp, maxHp: d.hp, phase: 1, s: 'idle', t: 0, clock: 0, stun: 0, dizzy: 0, flash: 0, intro: 130, moves: d.moves, last: '', poise: 0, taken: 0, anim: 'idle', at: 0, boost: 1, hist: [],
+    kind, def: d, isBoss: true, bounded: true, w: d.w, h: d.h, x: a.x1 - d.w - 60 + (o.dx ?? 0), y: a.floor - d.h, vx: 0, vy: 0, face: -1, dir: -1, onGround: true,
+    hp: Math.round(d.hp * (o.hp ?? 1)), maxHp: Math.round(d.hp * (o.hp ?? 1)), ward: o.ward ?? 0, maxWard: o.ward ?? 0, wardT: 0, mirror: kind === 'eco' ? g.heroes[0].def.id : null, phase: 1, s: 'idle', t: 0, clock: 0, stun: 0, dizzy: 0, flash: 0, intro: 130, moves: d.moves, last: '', poise: 0, taken: 0, anim: 'idle', at: 0, boost: 1, hist: [],
   };
   b.hero = () => g.nearestHero(b) ?? g.heroes[0];
   const clear = () => Object.assign(b, { t: 0, did: false, ghost: false, sink: 0, melt: 0, lash: null, hands: null, caught: 0, aura: 0, ring2: false, air: 0 });
@@ -139,12 +146,15 @@ export function updateBoss(b, g) {
   if (b.morph > 0) { act(b, 'cast', b.clock); b.vx = 0; body(); if (--b.morph === 0) b.next(); return; }
   if (b.stun > 0) { b.stun--; act(b, b.onGround ? (b.stun > 30 ? 'dazed' : 'hurt') : 'knock', b.onGround ? b.clock : 8); b.vx *= b.onGround ? 0.85 : 0.98; body(); if (b.stun === 0) { b.taken = 0; b.poise = 0; b.go('hop'); } return; }
   b.t++;
+  if (b.maxWard && b.ward <= 0 && ++b.wardT > 780) { b.ward = b.maxWard; b.wardT = 0; g.sfx('power'); g.popup(cx(b), b.y - 8, 'ESCUDO RESTAURADO', '#7fe8ff', true); }
   if (b.s === 'idle') {
     aim(b); act(b, 'idle', b.clock); b.vx *= 0.7;
     const rage = b.hp < b.maxHp * 0.35 ? 0.6 : 1;
     if (b.t > (b.def.idle * rage) / (g.bossPace * b.boost)) {
       const far = Math.abs(cx(b.hero()) - cx(b)) > 96, r = g.rng(); b.taken = 0;
-      b.go(far ? (r < 0.55 ? b.pick() : r < 0.8 ? 'approach' : 'jumpin') : r < 0.42 ? 'approach' : r < 0.72 ? b.pick() : r < 0.88 ? 'guard' : 'hop');
+      // in a pair only one rival presses at a time, the other circles
+      const busy = g.bosses.some((o) => o !== b && !o.dead && !o.dizzy && !o.stun && !['idle', 'approach', 'guard', 'hop'].includes(o.s));
+      b.go(busy && r < 0.72 ? (far ? 'guard' : r < 0.36 ? 'hop' : 'guard') : far ? (r < 0.55 ? b.pick() : r < 0.8 ? 'approach' : 'jumpin') : r < 0.42 ? 'approach' : r < 0.72 ? b.pick() : r < 0.88 ? 'guard' : 'hop');
     }
   } else (b.def.states[b.s] ?? FIGHT[b.s])(b, g);
   body();
@@ -171,4 +181,4 @@ export function bossPhase(b, g) {
   g.sfx('phase'); g.flash('#ffffff', 16); g.shake(20); g.stop(18); g.fx({ k: 'nova', x: cx(b), y: cy(b), color: b.def.color, life: 40, r: 170 });
   g.banner('FASE ' + b.phase, b.phase === 2 ? 'ARMADURA DE LOS CREDITOS ROBADOS' : 'EL HAMBRE DESATADA');
 }
-export const bossLook = (b) => (b.kind === 'devorador' ? ['boss10', 'boss10b', 'boss10c'][b.phase - 1] : b.kind);
+export const bossLook = (b) => (b.mirror ? b.mirror : b.kind === 'devorador' ? ['boss10', 'boss10b', 'boss10c'][b.phase - 1] : b.kind);

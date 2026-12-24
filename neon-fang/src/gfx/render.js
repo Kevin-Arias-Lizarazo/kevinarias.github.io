@@ -2,6 +2,7 @@
 import { VIEW_W as W, VIEW_H as H, TILE, clamp, cx, cy } from '../sim/constants.js';
 import { hazardState } from '../sim/world.js';
 import { WEAPONS, MOVES, FURY, furious, armOf } from '../sim/hero.js';
+import { LEVELS } from '../sim/levels.js';
 import { bossLook } from '../sim/bosses.js';
 import { stage } from '../sim/fatality.js';
 import { tipFor } from '../sim/tutorial.js';
@@ -83,7 +84,7 @@ export class Renderer {
     for (const p of g.parts) this.rect(p.x, p.y, p.s, p.s, p.color === 'dust' ? (p.life > 10 ? '#fff4e0' : '#b8a8a0') : p.color);
     for (const p of g.pops) { c.globalAlpha = clamp((p.big ? 54 - p.t : 34 - p.t) / 10, 0, 1); text(c, p.s, clamp(p.x, X + 20, X + W - 20), Math.max(Y + 38, p.y - (p.big ? Math.min(12, p.t) : p.t * 0.6)), { al: 'c', c: p.color }); c.globalAlpha = 1; }
     c.restore();
-    if (!cine) drawWeather(c, this.theme, frame, X);
+    if (!cine) { drawWeather(c, this.theme, frame, X); if (g.level.wind) this.windLines(g); if (g.level.dark) this.darkness(g); }
     c.drawImage(vignette(), 0, 0);
     if (g.flashT > 0) { c.globalAlpha = Math.min(0.75, g.flashT / 14); this.rect(0, 0, W, H, g.flashC); c.globalAlpha = 1; }
     if (cine) this.fatalityOverlay(g); else this.hud(g, frame);
@@ -134,7 +135,7 @@ export class Renderer {
         this.ctx.globalAlpha = 0.25; this.rect(b.x, z.y - 1, b.w, 1, '#000000'); this.ctx.globalAlpha = 1;
       } else if (z.k === 'icicle') { // hanging rock that holds the spike
         const rk = mix(THEMES[this.theme].t, '#0a0420', 0.25); this.rect(z.x - 13, 0, 26, z.y, '#0a0618'); this.rect(z.x - 12, 0, 24, z.y - 1, rk); this.rect(z.x - 12, 0, 3, z.y - 1, mix(rk, '#ffffff', 0.25)); for (let i = 6; i < z.y; i += 13) this.rect(z.x - 6 + (i * 7) % 12, i, 5, 2, mix(rk, '#0a0420', 0.4));
-        if (z.broken) continue; const x = z.x + (z.shake && !z.drop ? (t % 4 < 2 ? 1 : -1) : 0), y = b.y; this.rect(x - 6, y - 1, 12, 3, '#0a0618'); for (let i = 0; i < 18; i++) { const w = 5 * (1 - i / 18); const cave = this.theme === 'cave'; this.rect(x - w - 1, y + i, w * 2 + 2, 1, '#0a0618'); this.rect(x - w, y + i, w * 2, 1, cave ? '#8a6aa8' : '#9adcff'); this.rect(x - w, y + i, Math.max(1, w * 0.7), 1, cave ? '#c8a8e0' : '#ffffff'); } }
+        if (z.broken) continue; const x = z.x + (z.shake && !z.drop ? (t % 4 < 2 ? 1 : -1) : 0), y = b.y; this.rect(x - 6, y - 1, 12, 3, '#0a0618'); for (let i = 0; i < 18; i++) { const w = 5 * (1 - i / 18); const cave = this.theme.startsWith('cave'); this.rect(x - w - 1, y + i, w * 2 + 2, 1, '#0a0618'); this.rect(x - w, y + i, w * 2, 1, cave ? '#8a6aa8' : '#9adcff'); this.rect(x - w, y + i, Math.max(1, w * 0.7), 1, cave ? '#c8a8e0' : '#ffffff'); } }
     }
   }
   items(g) {
@@ -156,6 +157,21 @@ export class Renderer {
     const near = g.living().filter((h) => Math.abs(cx(h) - x) < 90); if (!near.length) return;
     if (!near.some((h) => h.energy >= 100)) { const q = Math.max(...near.map((h) => h.energy)) / 100; this.rect(x - 11, y + 5, 22, 5, '#05020e'); this.rect(x - 10, y + 6, 20, 3, '#3a2c5c'); this.rect(x - 10, y + 6, 20 * q, 3, '#8a94a8'); return; } // bar still charging
     this.rect(x - w / 2 - 1, y - 1, w + 2, 14, '#05020e'); this.rect(x - w / 2, y, w, 12, '#ff2a4a'); this.rect(x - w / 2, y, w, 1, '#ffb0b8'); text(this.ctx, k, x + 0.5, y + 4, { al: 'c', c: '#ffffff', o: null }); this.rect(x - 1, y + 13, 3, 2, '#ff2a4a');
+  }
+  // energy shield: hexagon shell that thins out as it cracks
+  shell(e, r) {
+    const c = this.ctx, x = cx(e), y = cy(e), k = clamp(e.ward / (e.maxWard || 18), 0, 1); this.glow(x, y, r * 1.5, '#5ae0ff', 0.25 + k * 0.35);
+    c.globalAlpha = 0.45 + k * 0.5; c.strokeStyle = this.f % 14 < 7 ? '#7fe8ff' : '#c8f8ff'; c.lineWidth = 1; c.beginPath(); for (let i = 0; i <= 6; i++) { const a = i * 1.0472 + 0.52; c.lineTo(Math.round(x + Math.cos(a) * r) + 0.5, Math.round(y + Math.sin(a) * r * 1.15) + 0.5); } c.stroke();
+    for (let i = 0; i < 6 * k; i++) { const a = i * 1.0472 + this.f * 0.04; this.rect(x + Math.cos(a) * r - 1, y + Math.sin(a) * r * 1.15 - 1, 3, 3, '#ffffff'); } c.globalAlpha = 1;
+  }
+  windLines(g) { const w = g.gust ?? 0; if (Math.abs(w) < 0.2) return; for (let i = 0; i < 22; i++) { const s = 5 + (i % 4), l = Math.abs(w) * (16 + (i % 5) * 7), x = (((i * 97 + this.f * s * Math.sign(w)) % 460) + 460) % 460 - 40; this.ctx.globalAlpha = 0.2 + Math.abs(w) * 0.35; this.rect(x, (i * 53) % H, l, 1, '#ffe8d0'); } this.ctx.globalAlpha = 1; }
+  // only what gives light can be seen
+  darkness(g) {
+    if (!this.veil) this.veil = canvas(W, H); const [vc, v] = this.veil, boss = g.bosses.length > 0;
+    v.globalCompositeOperation = 'source-over'; v.clearRect(0, 0, W, H); v.fillStyle = boss ? 'rgba(4,2,16,.72)' : 'rgba(4,2,16,.93)'; v.fillRect(0, 0, W, H); v.globalCompositeOperation = 'destination-out';
+    const hole = (x, y, r) => { const q = v.createRadialGradient(x, y, r * 0.25, x, y, r); q.addColorStop(0, 'rgba(0,0,0,1)'); q.addColorStop(1, 'rgba(0,0,0,0)'); v.fillStyle = q; v.fillRect(x - r, y - r, r * 2, r * 2); };
+    for (const h of g.living()) hole(cx(h) - this.X, cy(h) - this.Y, (boss ? 120 : 84) + Math.sin(this.f * 0.07) * 4); for (const s of g.shots) hole(s.x - this.X, s.y - this.Y, 34); for (const i of g.items) hole(i.x - this.X, i.y - 9 - this.Y, 26); for (const f of g.fxs) if (f.k !== 'corpse') hole(f.x - this.X, f.y - this.Y, 40); for (const p of g.props) if (p.k === 'check') hole(p.x + 10 - this.X, p.y + 12 - this.Y, p.on ? 60 : 26); for (const b of g.bosses) if (!b.dead) hole(cx(b) - this.X, cy(b) - this.Y, 80);
+    this.ctx.drawImage(vc, 0, 0); if (!boss) for (const e of g.foes) { const x = cx(e) - this.X + e.face * 3, y = e.y + 7 - this.Y; this.rect(x, y, 2, 1, '#ff3a4a'); }
   }
   // the three executions, see sim/fatality.js
   fatality(g) {
@@ -210,6 +226,7 @@ export class Renderer {
     this.sprite(e.flash > 0 ? silhouette(s.c, '#ffffff') : s.c, x + ox, y, s.ox, s.oy, d.fixed ? 1 : e.face);
     if (e.kind === 'shield' && shieldUp(e)) this.glow(x + e.face * 12, y - 16, 18, '#7fe8ff', 0.35);
     if ((e.s === 'slash' && e.t >= 20 && e.t < 34) || (e.s === 'swing' && e.t >= 20 && e.t < 30) || (e.s === 'smash' && e.t >= 30 && e.t < 40)) { const k = e.s === 'slash' ? (e.t - 19) / 14 : (e.t - (e.s === 'smash' ? 29 : 19)) / 10; this.swoosh(x, y - 16, e.face, e.s === 'smash' ? 36 : 26, -1.7, -1.7 + Math.min(1, k * 1.5) * 2.8, 6, '#ff8a7a', 1.1 - k); }
+    if (e.ward > 0) this.shell(e, 20);
     // telegraphs
     const tel = (e.s === 'swing' && e.t < 20) || (e.s === 'bash' && e.t < 22) || (e.s === 'slash' && e.t < 20) || (e.s === 'smash' && e.t < 32) || (e.s === 'stab' && e.t < 16) || (e.s === 'aim' && e.t < 26) || (e.s === 'crouch') || (e.kind === 'buggy' && e.s === 'idle' && e.t > 24);
     if (tel) text(this.ctx, '!', x - 2, y - e.h - 16 - (e.t % 8 < 4 ? 1 : 0), { c: '#ff4a4a' });
@@ -231,6 +248,9 @@ export class Renderer {
     if (b.lash?.len > 6) this.lash(b, x + b.face * 9, b.y + (b.lash.low ? 24 : 10));
     c.save(); if (b.sink) { c.beginPath(); c.rect(x - 60, 0, 120, A.floor); c.clip(); }
     this.sprite((b.flash > 0 && this.f % 2) || (b.morph > 0 && this.f % 8 < 4) ? silhouette(img, '#ffffff') : img, x + jx, y + (b.sink ?? 0) * 40, OX, OY, face, b.ghost ? 0.5 : 1); c.restore();
+    if (b.mirror) { this.sprite(silhouette(img, '#3a0a6a'), x + jx, y, OX, OY, face, 0.62); this.glow(x, y - 16, 34, '#b85aff', 0.5); for (let i = 0; i < 4; i++) this.rect(x - 10 + ((i * 7 + this.f) % 21), y - 4 - ((this.f * 0.8 + i * 13) % 34), 2, 2, '#c88aff'); }
+    if (b.ward > 0) this.shell(b, 26);
+    if (b.rage && this.f % 6 < 3) this.glow(x, y - 16, 38, '#ff3a2a', 0.7);
     if (b.s === 'guard' && !b.stun) { this.glow(x + b.face * 14, y - 18, 24, col, 0.6); for (let i = -14; i <= 14; i++) this.rect(x + b.face * (12 + Math.sqrt(1 - (i / 15) ** 2) * 8), y - 17 + i, 2, 1, col); }
     // attack trails mirror the hero ones
     const arc = { p1: [3, -1, 0.7], p2: [3, 1.1, -1], p3: [6, -1.9, 1.1], hv: [10, -2.2, 1.1], up: [4, 1.2, -1.8], air: [3, -1.6, 1.3], rush: [2, -0.9, 0.6] }[b.anim], q = arc ? (b.at - arc[0] + 1) / 8 : -1;
@@ -269,6 +289,7 @@ export class Renderer {
       case 'seed': orb(5, '#8adf3a', '#f0ffb0', 13); break;
       case 'fire': { const k = 1 - s.life / 32, r = Math.round(4 + k * 5); c.globalAlpha = 1 - k * 0.6; orb(r, '#ff6a1a', k < 0.5 ? '#fff0a0' : '#ffb03a', r * 3); c.globalAlpha = 1; break; }
       case 'ice': orb(4, '#6ad0ff', '#ffffff', 14); break;
+      case 'meteor': orb(6, '#ff6a1a', '#fff0b0', 26); for (let i = 1; i < 6; i++) R(-3 + (i % 3), -i * 6, 5 - i * 0.7, 5, i % 2 ? '#ff8a2a' : '#ffd25a'); break;
       case 'molten': orb(5, '#ff6a1a', '#ffe08a', 18); break;
       case 'acid': orb(5, '#6ae02a', '#e8ff9a', 15); break;
       case 'puddle': { const k = Math.min(1, s.life / 20), q = s.acid ? ['#6ae02a', '#e8ff9a'] : ['#ff6a1a', '#ffe08a']; this.glow(x, y, 20, q[0], 0.6 * k); R(-10 * k, 1, 20 * k, 4, q[0]); R(-7 * k, 1, 14 * k, 1, q[1]); if (t % 10 < 5) R(-4 + (t >> 3) % 9, -2, 2, 2, q[1]); break; }
@@ -293,6 +314,7 @@ export class Renderer {
         case 'nova': { const r = f.r * (1 - (1 - k) ** 3); this.glow(x, y, r * 1.3, f.color, (1 - k) * 0.8); this.ring(x, y, r, 6 * (1 - k) + 1, f.color, 1 - k * 0.6); this.ring(x, y, r * 0.86, 3 * (1 - k) + 1, '#ffffff', 1 - k); break; }
         case 'blink': { c.globalAlpha = 1 - k; const n = 14; for (let i = 0; i < n; i++) this.rect(Math.min(x, f.x2), y - 14 + i * 2 + Math.sin(i * 7) * 2, Math.abs(f.x2 - x), i % 3 === 0 ? 2 : 1, i % 2 ? f.color : '#ffffff'); c.globalAlpha = 1; break; }
         case 'portal': { const s = Math.min(1, f.t / 8, (f.life - f.t) / 8), rx = (f.side ? 5 : 20) * s, ry = (f.side ? 19 : 6) * s; this.glow(x, y, 34 * s, f.color, 0.9); for (let j = -ry; j <= ry; j++) { const w = rx * Math.sqrt(Math.max(0, 1 - (j / ry) ** 2)); this.rect(x - w - 1, y + j, w * 2 + 2, 1, (Math.round(j) + f.t) % 6 < 3 ? '#ffffff' : f.color); this.rect(x - w + 1, y + j, w * 2 - 2, 1, '#1a0430'); } break; }
+        case 'mark': { if (this.f % 6 < 4) { this.ring(x, y - 1, 12 * (1 - k * 0.4), 1, f.color, 0.9); this.rect(x - 12, y - 2, 24, 2, f.color); this.rect(x - 1, y - 14, 3, 7, '#ffe14d'); this.rect(x - 1, y - 5, 3, 2, '#ffe14d'); } break; }
         case 'heal': text(c, '+', x - 2, y - f.t * 0.5, { c: f.color }); break;
         case 'spawn': { const w = 16 * (1 - k); this.glow(x, y - 20, 50, f.color, 1 - k); c.globalAlpha = 0.8 * (1 - k); this.rect(x - w, this.Y, w * 2, y - this.Y, f.color); this.rect(x - w / 2, this.Y, w, y - this.Y, '#ffffff'); c.globalAlpha = 1; break; }
       }
@@ -324,9 +346,16 @@ export class Renderer {
     const solo = g.heroes.length === 1, sx = solo ? W - 7 : W / 2, al = solo ? 'r' : 'c';
     text(c, String(g.score()).padStart(7, '0'), sx, 7, { al, c: '#ffffff' }); text(c, solo ? `NIVEL ${g.levelIndex + 1} - ${g.level.name}` : `NIVEL ${g.levelIndex + 1}`, sx, 16, { al, c: '#ffc83a' });
     const b = g.boss;
-    if (b && !b.dead) { const bw = 220, x = (W - bw) / 2, y = H - 13, k = clamp(1 - (b.intro - 30) / 70, 0, 1); this.ghost.b = Math.max(b.hp / b.maxHp, (this.ghost.b ?? 1) - 0.004); text(c, b.def.name, x, y - 9, { c: '#ff8a8a' }); if (b.def.phases) text(c, `FASE ${b.phase}/3`, x + bw, y - 9, { al: 'r', c: '#ffc83a' }); this.bar(x, y, bw, 6, k * b.hp / b.maxHp, b.dizzy ? (frame % 8 < 4 ? '#ffffff' : '#ff3a4a') : '#ff3a5a', k < 1 ? 0 : this.ghost.b); if (b.def.phases) for (const q of [1, 2]) this.rect(x + bw * q / 3, y - 1, 1, 8, '#0a0618'); }
-    if (b?.intro > 0) { const k = Math.min(1, (130 - b.intro) / 12, b.intro / 12), h = 44 * k; c.globalAlpha = 0.9; this.rect(0, 108 - h, W, h * 2, '#12041c'); c.globalAlpha = 1; const o = (frame * 2) % 16; for (const y of [108 - h, 108 + h - 4]) for (let x = -16; x < W; x += 16) { this.rect(x + o, y, 8, 4, '#ffc83a'); } if (h > 4) { const hh = g.nearestHero(b) ?? g.heroes[0], sl = (1 - k) * 90; c.save(); c.beginPath(); c.rect(0, 108 - h + 4, W, h * 2 - 8); c.clip(); for (const [im, px, f] of [[figure(hh.def.id, namedPose('idle', frame), frame, hh.weapon ?? ''), 58 - sl, 1], [figure(bossLook(b), namedPose('idle', frame), frame), W - 58 + sl, -1]]) { c.save(); c.translate(Math.round(px), 156); c.scale(2 * f, 2); c.drawImage(im, -OX, -OY); c.restore(); } c.restore(); }
-      if (k > 0.9) { text(c, hh2(g, b).def.name, 104, 84, { sc: 2, grad: ['#ffffff', hh2(g, b).def.color] }); text(c, b.def.name, W - 104, 122, { al: 'r', sc: 2, grad: ['#ffffff', b.def.color] }); text(c, b.def.title, W - 104, 138, { al: 'r', c: '#c8d8ff' }); text(c, 'VS', W / 2, 101, { al: 'c', sc: 3, grad: ['#fff0a0', '#ff3a4a'] }); } }
+    const live = g.bosses.filter((q) => !q.dead); // one bar each, side by side
+    live.forEach((q, n) => {
+      const bw = live.length > 1 ? 168 : 220, x = live.length > 1 ? 14 + n * (W - 28 - bw) : (W - bw) / 2, y = H - 13, k = clamp(1 - (q.intro - 30) / 70, 0, 1); q.ghostHp = Math.max(q.hp / q.maxHp, (q.ghostHp ?? 1) - 0.004);
+      text(c, q.def.name + (live.length > 1 && live[0].kind === live[1].kind ? (n ? ' B' : ' A') : ''), x, y - 9, { c: q.rage ? '#ff5a3a' : '#ff8a8a' }); if (q.def.phases) text(c, `FASE ${q.phase}/3`, x + bw, y - 9, { al: 'r', c: '#ffc83a' }); if (g.queue.length) text(c, `QUEDAN ${g.queue.length + 1}`, x + bw, y - 9, { al: 'r', c: '#ffc83a' });
+      this.bar(x, y, bw, 6, k * q.hp / q.maxHp, q.dizzy ? (frame % 8 < 4 ? '#ffffff' : '#ff3a4a') : '#ff3a5a', k < 1 ? 0 : q.ghostHp); if (q.def.phases) for (const p of [1, 2]) this.rect(x + bw * p / 3, y - 1, 1, 8, '#0a0618');
+      if (q.ward > 0) this.rect(x, y, bw * q.ward / q.maxWard, 3, frame % 12 < 6 ? '#7fe8ff' : '#c8f8ff');
+    });
+    if (g.hordes[0]?.on) text(c, `OLEADAS: ${g.hordes[0].waves.length + (g.hordes[0].foes.some((e) => !e.dead) ? 1 : 0)}`, W / 2, 34, { al: 'c', c: '#ff8a8a' });
+    if (b?.intro > 0) { const k = Math.min(1, (130 - b.intro) / 12, b.intro / 12), h = 44 * k; c.globalAlpha = 0.9; this.rect(0, 108 - h, W, h * 2, '#12041c'); c.globalAlpha = 1; const o = (frame * 2) % 16; for (const y of [108 - h, 108 + h - 4]) for (let x = -16; x < W; x += 16) { this.rect(x + o, y, 8, 4, '#ffc83a'); } if (h > 4) { const hh = g.nearestHero(b) ?? g.heroes[0], sl = (1 - k) * 90; c.save(); c.beginPath(); c.rect(0, 108 - h + 4, W, h * 2 - 8); c.clip(); for (const [im, px, f] of [[figure(hh.def.id, namedPose('idle', frame), frame, hh.weapon ?? ''), 58 - sl, 1], ...g.bosses.filter((q) => q.intro > 0 && !q.dead).reverse().map((q, n, l) => [q.mirror ? silhouette(figure(bossLook(q), namedPose('idle', frame), frame), '#5a1a9a') : figure(bossLook(q), namedPose('idle', frame), frame), W - 58 + sl - (l.length - 1 - n) * 40, -1])]) { c.save(); c.translate(Math.round(px), 156); c.scale(2 * f, 2); c.drawImage(im, -OX, -OY); c.restore(); } c.restore(); }
+      if (k > 0.9) { text(c, hh2(g, b).def.name, 104, 84, { sc: 2, grad: ['#ffffff', hh2(g, b).def.color] }); const pair = g.bosses.filter((q) => q.intro > 0 && !q.dead); if (pair.length > 1) { text(c, pair[0].def.name, W - 138, 122, { al: 'r', c: pair[0].def.color }); text(c, 'Y ' + (pair[0].kind === pair[1].kind ? 'SU GEMELO' : pair[1].def.name), W - 138, 131, { al: 'r', c: pair[1].def.color }); text(c, g.heroes.length > 1 ? '¡DOS CONTRA DOS!' : '¡DOS CONTRA UNO!', W - 138, 142, { al: 'r', c: '#c8d8ff' }); } else { text(c, b.def.name, W - 104, 122, { al: 'r', sc: 2, grad: ['#ffffff', b.def.color] }); text(c, b.def.title, W - 104, 138, { al: 'r', c: '#c8d8ff' }); } text(c, 'VS', W / 2, 97, { al: 'c', sc: 3, grad: ['#fff0a0', '#ff3a4a'] }); } }
     if (g.bannerT > 0) { const k = Math.min(1, (130 - g.bannerT) / 8, g.bannerT / 10); c.globalAlpha = k; text(c, g.bannerA, W / 2, 66 - (1 - k) * 10, { al: 'c', sc: 3, grad: ['#fff0a0', '#ff3a4a'] }); text(c, g.bannerB, W / 2, 90, { al: 'c' }); c.globalAlpha = 1; }
     if (g.phase === 'intro') this.intro(g);
     if (g.phase === 'clear') this.clear(g);
@@ -364,7 +393,7 @@ export class Renderer {
   intro(g) {
     const c = this.ctx, t = g.phaseT, k = t < 14 ? 1 - (1 - t / 14) ** 3 : t > 92 ? 1 - ((t - 92) / 18) ** 2 : 1, x = W / 2 - (t < 60 ? (1 - k) * W : -(1 - k) * W);
     c.globalAlpha = 0.78 * clamp(k, 0, 1); this.rect(0, 70, W, 66, '#0c0420'); c.globalAlpha = 1; this.rect(x - W / 2, 70, W, 2, THEMES[this.theme].top); this.rect(W - (x + W / 2), 134, W, 2, THEMES[this.theme].top);
-    text(c, `NIVEL ${g.levelIndex + 1} DE 10`, x, 79, { al: 'c', c: THEMES[this.theme].top }); text(c, g.level.name, x, 93, { al: 'c', sc: 2, grad: ['#ffffff', '#ffc83a'] }); text(c, g.level.hint, W - x, 118, { al: 'c', c: '#c8d8ff' });
+    text(c, `NIVEL ${g.levelIndex + 1} DE ${LEVELS.length}`, x, 79, { al: 'c', c: THEMES[this.theme].top }); text(c, g.level.name, x, 93, { al: 'c', sc: 2, grad: ['#ffffff', '#ffc83a'] }); text(c, g.level.hint, W - x, 118, { al: 'c', c: '#c8d8ff' });
   }
   clear(g) {
     const t = g.phaseT, c = this.ctx; if (t < 110) return; const k = clamp((t - 110) / 14, 0, 1), r = g.result, n = (v, d) => Math.round(v * clamp((t - d) / 24, 0, 1));

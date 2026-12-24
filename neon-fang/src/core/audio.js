@@ -32,6 +32,8 @@ export const SONGS = {
   gameover: S({ bpm: 76, root: 41, lead: ['4---2---1---0---', '0-------........'], prog: [5, 0], bass: 'x.......x.......', drum: '................' }),
 };
 
+for (let i = 0; i < 10; i++) { const a = SONGS['l' + i], b = SONGS['l' + ((i + 3) % 10)]; SONGS['l' + (10 + i)] = { ...a, bpm: a.bpm + 14, root: a.root + 2, lead: b.lead, drum: 'k.hks.hkk.hks.hh' }; }
+
 export class AudioSys {
   constructor(muted = false) { this.ctx = null; this.muted = muted; this.song = null; this.name = ''; this.step = 0; this.next = 0; this.last = {}; }
   // must run inside a user gesture

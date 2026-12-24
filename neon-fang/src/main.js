@@ -116,7 +116,7 @@ const SCENES = {
 
   play(m) {
     if (m.pause && !game.cine) { audio.sfx('back'); go('pause'); wipe = 0; return; }
-    if (!game.cine && audio.name === 'finish' && game.phase === 'play' && !game.foes.some((e) => e.isBoss && e.dizzy > 0)) audio.play(game.boss && !game.boss.dead ? (game.levelIndex === 9 ? 'final' : 'boss') : 'l' + game.levelIndex);
+    if (!game.cine && audio.name === 'finish' && game.phase === 'play' && !game.foes.some((e) => e.isBoss && e.dizzy > 0)) audio.play(game.boss && !game.boss.dead ? (game.level.boss === 'devorador' ? 'final' : 'boss') : 'l' + game.levelIndex);
     if (m.skip && game.tut && game.phase === 'play' && !game.cine) { audio.sfx('ok'); game.tut.finish(false); }
     view.device = input.device === 'keyboard' && players > 1 ? 'coop' : input.device;
     game.update(input.players(players)); if (scene === 'play') view.draw(game, frame);
@@ -133,7 +133,7 @@ const SCENES = {
   victory(m) { endScreen(m, true); },
 };
 
-const END = ['EL DEVORADOR CAYO Y SU BOVEDA SE ABRIO.', 'LA CHISPA ROBADA VOLVIO A LAS DIEZ ZONAS:', 'A LOS TALLERES, A LAS CALLES, A LA SELVA.', 'EN FANGEA YA NADIE LE COBRA A NADIE', 'POR IMAGINAR.'];
+const END = ['EL DEVORADOR CAYO Y SU BOVEDA SE ABRIO.', 'LA CHISPA ROBADA VOLVIO A TODAS LAS ZONAS:', 'A LOS TALLERES, A LAS CALLES, A LA SELVA.', 'EN FANGEA YA NADIE LE COBRA A NADIE', 'POR IMAGINAR.'];
 function endScreen(m, won) {
   const q = Save.qualifies(entry.score) && rankPos < 0, show = t > (won ? 330 : 80);
   if (q && show) { // arcade initials
@@ -164,6 +164,6 @@ function loop(now) {
 }
 audio.play('title');
 const q = new URLSearchParams(location.search); // ?level=3&hero=rin jumps straight into a zone
-if (q.has('level')) { picks[0] = Math.max(0, HEROES.findIndex((h) => h.id === q.get('hero'))); start(clamp(Number(q.get('level')) - 1 || 0, 0, 9)); }
+if (q.has('level')) { picks[0] = Math.max(0, HEROES.findIndex((h) => h.id === q.get('hero'))); start(clamp(Number(q.get('level')) - 1 || 0, 0, LEVELS.length - 1)); }
 if (q.has('debug')) window.__nf = { get game() { return game; }, get scene() { return scene; }, step, input };
 requestAnimationFrame(loop);

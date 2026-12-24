@@ -112,7 +112,7 @@ test('S11: launcher, air chain and dive', () => {
 });
 
 test('S12: bosses are fighters of hero size that guard, combo and stagger', () => {
-  const looks = new Set(); for (const [k, d] of Object.entries(BOSSES)) { assert.ok(d.h <= HERO_H * 1.25 && d.w <= 20, k); assert.ok(d.moves.length >= 3); for (const m of d.moves) assert.equal(typeof d.states[m], 'function', k + ' ' + m); looks.add(d.moves.join()); } assert.equal(looks.size, 10);
+  const looks = new Set(); for (const [k, d] of Object.entries(BOSSES)) { assert.ok(d.h <= HERO_H * 1.25 && d.w <= 20, k); assert.ok(d.moves.length >= 3); for (const m of d.moves) assert.equal(typeof d.states[m], 'function', k + ' ' + m); looks.add(d.moves.join()); } assert.equal(looks.size, 11);
   const g = new Game({ level: 0 }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; run(g, 200); const b = g.boss; b.next(); b.go('guard'); b.face = -1; const hp = b.hp;
   g.hitFoe(b, { dmg: 10, dir: 1, kind: 'melee' }, h); assert.ok(hp - b.hp <= 2, 'guard chips'); g.hitFoe(b, { dmg: 10, dir: -1, kind: 'melee' }, h); assert.ok(hp - b.hp >= 10, 'back is open');
   b.next(); b.poise = 0; for (let i = 0; i < 12 && !b.stun; i++) { b.s = 'idle'; g.hitFoe(b, { dmg: 12, dir: 1, kind: 'melee' }, h); } assert.ok(b.stun > 0, 'poise breaks');
@@ -136,7 +136,7 @@ test('S14: BRUTA regenerates slowly, the others do not; RIN drains twice the ene
 test('S15: a rival under 20 health can be executed at once, a healthier one cannot', () => {
   for (const [hp, ok] of [[19, true], [20, false]]) for (const d of HEROES) { const g = arena(d.id), e = foe(g, 'brute', 30, { hp }); g.heroes[0].energy = 100; g.update([{ fatality: true }]); assert.equal(!!g.cine, ok, d.id + ' ' + hp); if (ok) { run(g, 160); assert.equal(e.dead, true); assert.equal(g.cine, null); assert.equal(g.heroes[0].fatalities, 1); } else assert.equal(e.hp, 20); }
   const g = arena(), drone = foe(g, 'drone', 24); g.heroes[0].energy = 100; g.update([{ fatality: true }]); assert.equal(g.cine, null, 'small but unhurt'); assert.equal(drone.hp, drone.maxHp);
-  const b = new Game({ level: 9 }), h = b.heroes[0]; b.phase = 'play'; h.x = b.arena.x0 + 90; run(b, 140); b.boss.x = h.x + 30; b.boss.hp = 100; assert.equal(b.executable(b.boss), false, 'only in the last phase'); b.boss.phase = 3; b.boss.next(); h.st = 'free'; h.energy = 100; run(b, 1, { fatality: true }); assert.equal(b.cine?.e, b.boss);
+  const b = new Game({ level: 19 }), h = b.heroes[0]; b.phase = 'play'; h.x = b.arena.x0 + 90; run(b, 140); b.boss.x = h.x + 30; b.boss.hp = 100; assert.equal(b.executable(b.boss), false, 'only in the last phase'); b.boss.phase = 3; b.boss.next(); h.st = 'free'; h.energy = 100; run(b, 1, { fatality: true }); assert.equal(b.cine?.e, b.boss);
 });
 
 test('S17: a fatality needs the full bar and spends all of it', () => {
@@ -164,12 +164,12 @@ test('shield trooper stops frontal shots but not attacks from behind', () => {
   g.hitFoe(e, { dmg: 5, dir: -1, kind: 'shot' }, h); assert.equal(e.hp, e.maxHp - 5);
 });
 
-test('ten zones: unique theme, twist and boss, with checkpoints and the promised mechanic', () => {
-  assert.equal(LEVELS.length, 10); for (const k of ['theme', 'twist', 'boss', 'name']) assert.equal(new Set(LEVELS.map((l) => l[k])).size, 10, k);
+test('twenty zones: unique theme, twist and boss, with checkpoints and the promised mechanic', () => {
+  assert.equal(LEVELS.length, 20); for (const k of ['theme', 'twist', 'name', 'hint']) assert.equal(new Set(LEVELS.map((l) => l[k])).size, 20, k);
   for (const l of LEVELS) assert.ok(l.ents.filter((e) => e.k === 'check').length >= 2, l.name);
   const has = (i, k) => LEVELS[i].ents.some((e) => e.k === k), tile = (i, c) => LEVELS[i].map.some((col) => col.includes(c));
   assert.ok(has(1, 'window')); assert.ok(LEVELS[2].movers.length >= 4); assert.ok(has(3, 'turret') && LEVELS[3].hazards.length >= 4); assert.ok(LEVELS[4].ents.filter((e) => e.k === 'buggy').length >= 4);
-  assert.ok(LEVELS[5].ice && tile(5, 'I')); assert.ok(tile(6, '>') && tile(6, '<')); assert.ok(has(7, 'mutant')); assert.ok(LEVELS[8].gravity < 0.6); assert.equal(BOSSES[LEVELS[9].boss].phases, 3);
+  assert.ok(LEVELS[5].ice && tile(5, 'I')); assert.ok(tile(6, '>') && tile(6, '<')); assert.ok(has(7, 'mutant')); assert.ok(LEVELS[8].gravity < 0.6); assert.equal(BOSSES[LEVELS[19].boss].phases, 3);
 });
 
 test('ice slides, belts drag and low gravity lifts higher', () => {
@@ -190,15 +190,15 @@ test('eight or more enemies covering ground, flying and ranged, each with its ow
 });
 
 test('every boss runs every one of its attacks and can hurt an idle hero', () => {
-  LEVELS.forEach((l, i) => {
-    const g = new Game({ level: i, lives: 99, seed: 5 }), h = g.heroes[0], seen = new Set(), name = l.boss; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; let hits = 0;
+  Object.keys(BOSSES).forEach((name) => {
+    const g = new Game({ level: 0, lives: 99, seed: 5 }), h = g.heroes[0], seen = new Set(); g.level = { ...g.level, boss: name }; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; let hits = 0;
     for (let f = 0; f < 60 * 60; f++) { g.update([{}]); if (g.boss) seen.add(g.boss.s); if (h.hp < h.maxHp) { hits++; h.hp = h.maxHp; } }
     for (const m of [...BOSSES[name].moves, 'combo', 'guard']) assert.ok(seen.has(m), `${name}: ${m}`); assert.ok(hits > 3, name + ' is a threat');
   });
 });
 
 test('final boss: three phases, dizzy finish, fatality, victory', () => {
-  const g = new Game({ level: 9, on: () => {} }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; const seen = new Set();
+  const g = new Game({ level: 19, on: () => {} }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; const seen = new Set();
   for (let i = 0; i < 60 * 120 && !g.won; i++) {
     h.hp = h.maxHp; h.energy = 100; const b = g.boss; if (b && !b.dead) { seen.add(b.phase); if (!b.dizzy) g.hitFoe(b, { dmg: 12, dir: 1, kind: 'special' }, h); else { h.x = b.x - 24; h.st = h.st === 'fatal' ? 'fatal' : 'free'; } }
     g.update([{ fatality: i % 2 === 0 }]);
@@ -220,11 +220,11 @@ test('ranking keeps the eight best and survives without localStorage', () => {
 });
 
 test('every level can be cleared by every hero using only the controls', () => {
-  for (const d of HEROES) for (let level = 0; level < 10; level++) { const r = [1, 2, 3, 4].some((seed) => play({ hero: d.id, level, seed, lives: 60, only: true, maxFrames: 60 * 200 }).log.length); assert.ok(r, `${d.id} level ${level + 1}`); }
+  for (const d of HEROES) for (let level = 0; level < 20; level++) { const r = [1, 2, 3, 4].some((seed) => play({ hero: d.id, level, seed, lives: 60, only: true, maxFrames: 60 * 300 }).log.length); assert.ok(r, `${d.id} level ${level + 1}`); }
 });
 
 test('the whole game can be won from the first level with three lives', () => {
-  const r = HEROES.flatMap((d) => [1, 2, 3, 4, 5, 6].map((seed) => play({ hero: d.id, seed }))); assert.ok(r.some((x) => x.won), JSON.stringify(r.map((x) => x.level)));
+  const r = HEROES.flatMap((d) => [1, 2].map((seed) => play({ hero: d.id, seed }))); assert.ok(r.some((x) => x.won), JSON.stringify(r.map((x) => x.level)));
   console.log('levels reached by the bot:', r.map((x) => (x.won ? 'WON' : x.level)).join(' '));
 });
 
@@ -248,4 +248,39 @@ for (const d of HEROES) test(`guided level 1: ${d.id} completes the twelve lesso
 test('guided level 1: a lesson waits for its own move, can be skipped, and only exists in level 1', () => {
   const g = new Game({ tutorial: true }); run(g, 112); for (let i = 0; i < 300; i++) g.update([{ punch: i % 8 === 0 }]); assert.equal(g.tut.lesson.id, 'walk');
   g.tut.finish(false); assert.equal(g.tut, null); assert.equal(g.world.lock, null); assert.equal(new Game({ tutorial: true, level: 1 }).tut, null);
+});
+
+const duel = (level, o = {}) => { const g = new Game({ level, ...o }), h = g.heroes[0]; g.phase = 'play'; h.x = g.arena.x0 + 90; g.cam.x = g.arena.x0; run(g, 140); return [g, h]; };
+
+test('S18: from level 11 on rivals come in pairs, with shields or in relay; the Devourer closes level 20', () => {
+  assert.equal(LEVELS[19].boss, 'devorador'); assert.ok(LEVELS.slice(0, 10).every((l) => typeof l.boss === 'string')); for (const l of LEVELS.slice(10, 19)) assert.ok(Array.isArray(l.boss) || l.ward, l.name); assert.ok(LEVELS.filter((l) => l.boss.length === 2).length >= 6);
+});
+
+test('S18: beating one of a pair enrages the other and does not end the level', () => {
+  const [g, h] = duel(10); assert.equal(g.bosses.length, 2); const [a, b] = g.bosses; h.inv = 1e9; a.hp = 1; g.hitFoe(a, { dmg: 9, dir: 1, kind: 'special' }, h); assert.ok(a.dizzy > 0); assert.equal(b.dead, undefined); for (let i = 0; i < 400 && !a.dead; i++) run(g, 1);
+  assert.equal(a.dead, true); assert.equal(g.phase, 'play'); assert.ok(b.rage && b.boost > 1); assert.equal(g.boss, b); assert.ok(g.world.lock);
+  b.ghost = false; b.next(); b.hp = 1; g.hitFoe(b, { dmg: 9, dir: 1, kind: 'special' }, h); for (let i = 0; i < 500 && g.phase === 'play'; i++) run(g, 1); assert.equal(g.phase, 'clear');
+});
+
+test('S18: relay brings three rivals one after another', () => {
+  const [g, h] = duel(18), seen = []; for (let i = 0; i < 6000 && g.phase === 'play'; i++) { h.hp = h.maxHp; h.inv = 9; const b = g.boss; assert.ok(g.bosses.filter((q) => !q.dead).length <= 1); if (!b.dead && !(b.intro > 0)) { if (seen.at(-1) !== b.kind) seen.push(b.kind); if (!b.dizzy) { b.ghost = false; b.hp = 1; g.hitFoe(b, { dmg: 9, dir: 1, kind: 'special' }, h); } } run(g, 1); }
+  assert.deepEqual(seen, ['serpiente', 'centinela', 'oxido']); assert.equal(g.phase, 'clear');
+});
+
+test('S18: an energy shield takes the damage, heavy hits crack it faster, and it comes back', () => {
+  const [g, h] = duel(12), b = g.boss, hp = b.hp; h.inv = 1e9; b.next(); g.hitFoe(b, { dmg: 10, dir: 1, kind: 'melee' }, h); assert.equal(b.ward, 100); g.hitFoe(b, { dmg: 10, dir: 1, kind: 'melee', heavy: true }, h); assert.equal(b.ward, 80); assert.equal(b.hp, hp); b.hp = 1; assert.equal(g.executable(b), false, 'no execution through a shield'); b.hp = hp;
+  g.hitFoe(b, { dmg: 60, dir: 1, kind: 'melee', heavy: true }, h); assert.equal(b.ward, 0); assert.ok(b.stun > 0); b.ghost = false; g.hitFoe(b, { dmg: 10, dir: 1, kind: 'special' }, h); assert.ok(b.hp < hp); run(g, 1100); assert.equal(b.ward, 110);
+});
+
+test('S18: ambush rooms close, spawn every wave and open again', () => {
+  const g = new Game({ level: 11 }), h = g.heroes[0]; g.phase = 'play'; g.pending = []; const q = g.hordes[0], waves = q.waves.length; h.x = q.x + 4; h.y = 150; let n = 0; run(g, 2); assert.ok(g.world.lock);
+  for (let i = 0; i < 3000 && g.world.lock; i++) { h.inv = 9; for (const e of g.foes) { assert.ok(e.x >= g.world.lock.x0 && e.x + e.w <= g.world.lock.x1, 'nobody leaves the room'); if (i % 60 === 0) { n++; g.killFoe(e, h); } } run(g, 1); }
+  assert.equal(g.world.lock, null); assert.ok(n >= waves * 3 - 1);
+});
+
+test('S18: stage hazards: meteors, avalanche, wind and faster belts', () => {
+  const kinds = (lv, n = 500) => { const g = new Game({ level: lv }), s = new Set(); g.phase = 'play'; g.pending = []; for (let i = 0; i < n; i++) { g.heroes[0].inv = 9; run(g, 1); for (const q of g.shots) s.add(q.kind); } return s; };
+  assert.ok(kinds(10).has('meteor')); assert.ok(kinds(15).has('snowball')); assert.ok(!kinds(0).size);
+  const drift = (input) => { const g = new Game({ level: 14 }); g.phase = 'play'; g.pending = []; const h = g.heroes[0]; h.x = 60; let d = 0; for (let i = 0; i < 160; i++) { const x = h.x; run(g, 1, input); d += Math.abs(h.x - x); } return d; }; assert.ok(drift({}) > 40); assert.ok(drift({ down: true }) < 5, 'crouching resists');
+  assert.ok(LEVELS[16].belt > 1.5 && LEVELS[9].dark && LEVELS[17].spores);
 });

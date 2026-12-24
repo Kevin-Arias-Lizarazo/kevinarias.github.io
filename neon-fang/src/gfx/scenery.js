@@ -17,6 +17,17 @@ export const THEMES = {
   factory: { sky: ['#140c14', '#3a1c1c', '#8a3a1c', '#ff9a2a'], t: '#5c4c48', top: '#d8a03a', liq: '#ffa01a', style: 'plate', w: 'embers' },
   lab: { sky: ['#04140e', '#0a2c22', '#125a3c', '#3aa85a'], t: '#4a6a6e', top: '#bff4e0', liq: '#9dff3a', style: 'plate', w: 'bubbles' },
   space: { sky: ['#04030e', '#0a0824', '#1c1450', '#4a2a80'], t: '#54548a', top: '#8ae0ff', liq: '#c05aff', style: 'plate', w: 'stars' },
+  // second half: the same places, hours later. tint recolours the painted layers
+  mirror: { base: 'fortress', tint: ['#2a1a7a', 0.72], sky: ['#04020e', '#120a34', '#3a1a7a', '#a05aff'], t: '#3c3468', top: '#c08aff', liq: '#8a3aff', style: 'brick', w: 'fireflies' },
+  jungle2: { base: 'jungle', tint: ['#2c060c', 0.8], sky: ['#1a0408', '#5a1010', '#d8481a', '#ffd05a'], t: '#4a2a28', top: '#ff7a2a', liq: '#ff6a1a', style: 'organic', w: 'embers' },
+  city2: { base: 'city', tint: ['#4a0818', 0.5], sky: ['#080208', '#3a0614', '#a0142a', '#ff6a4a'], t: '#443440', top: '#c86a6a', liq: '#ff3a3a', style: 'brick', w: 'ash' },
+  cave2: { base: 'cave', tint: ['#0a4a6a', 0.55], sky: ['#02060e', '#06243c', '#0c5a78', '#5af0e8'], t: '#2c4a68', top: '#7af0ff', liq: '#3ac8ff', style: 'organic', w: 'fireflies' },
+  base2: { base: 'base', tint: ['#5a1a10', 0.5], sky: ['#0c0408', '#34101a', '#7a2a2a', '#d88a5a'], t: '#54444c', top: '#ff5a4a', liq: '#ff9a3a', style: 'plate', w: 'embers' },
+  desert2: { base: 'desert', tint: ['#1c1a4a', 0.6], sky: ['#060414', '#1c1444', '#5a3a7a', '#e8a07a'], t: '#6a5478', top: '#e8c8a0', liq: '#c08aff', style: 'organic', w: 'sand' },
+  snow2: { base: 'snow', tint: ['#0a0a34', 0.6], sky: ['#02020c', '#0a0c34', '#1c2a6a', '#5a8ac8'], t: '#34487a', top: '#c8e4ff', liq: '#3a8aff', style: 'organic', w: 'snow' },
+  factory2: { base: 'factory', tint: ['#6a0a2a', 0.4], sky: ['#0c0208', '#3a0818', '#a81a2a', '#ffb03a'], t: '#4c3c48', top: '#ff5a5a', liq: '#ffe03a', style: 'plate', w: 'embers' },
+  lab2: { base: 'lab', tint: ['#4a0a5a', 0.6], sky: ['#0c0414', '#2a0a3a', '#6a1a7a', '#ff7ad8'], t: '#5a4a6e', top: '#ff9ae8', liq: '#ff4ad8', style: 'plate', w: 'bubbles' },
+  space2: { base: 'space', tint: ['#5a0a1c', 0.45], sky: ['#060004', '#1c040c', '#4a0c1c', '#a83a3a'], t: '#5c4454', top: '#ff8a7a', liq: '#ff3a5a', style: 'plate', w: 'stars' },
   fortress: { sky: ['#0c0410', '#30081c', '#7a1428', '#ff6a2a'], t: '#4c2c3c', top: '#ffc83a', liq: '#ff3a2a', style: 'brick', w: 'embers' },
 };
 
@@ -116,14 +127,16 @@ const LAYERS = {
 const PAR = [0.12, 0.3, 0.55];
 
 export function makeBackdrop(theme) {
-  const T = THEMES[theme], [sc, sg] = sky(T.sky);
+  const T = THEMES[theme], [sc, sg] = sky(T.sky); theme = T.base ?? theme;
   const orb = (x, y, r, a, b) => { for (let i = 5; i >= 0; i--) { sg.globalAlpha = i ? 0.09 : 1; sg.fillStyle = i ? a : b; for (let j = -(r + i * 7); j <= r + i * 7; j++) { const q = r + i * 7, w = Math.floor(Math.sqrt(q * q - j * j)); sg.fillRect(x - w, y + j, w * 2, 1); } } sg.globalAlpha = 1; };
   if (theme === 'desert') orb(262, 96, 34, '#ffe08a', '#fff4c0');
   if (theme === 'city') orb(290, 60, 24, '#ffb0d0', '#ffe4ec');
   if (theme === 'jungle') orb(110, 92, 22, '#f4ffb0', '#fbffe0');
   if (theme === 'fortress') orb(196, 74, 32, '#ff5a2a', '#ffb05a');
   if (theme === 'snow') for (let x = 0; x < VIEW_W; x++) for (const [o, c] of [[34, '#5affc8'], [52, '#8a7aff']]) { const y = o + Math.sin(x * 0.024 + o) * 12 + Math.sin(x * 0.06) * 4; for (let j = 0; j < 26; j++) if ((x + j) % 2) { sg.globalAlpha = 0.36 * (1 - j / 26); sg.fillStyle = c; sg.fillRect(x, y - j, 1, 1); } } sg.globalAlpha = 1;
-  const layers = [0, 1, 2].map((k) => { const p = painter(theme.length * 91 + theme.charCodeAt(1) * 7 + k * 131); LAYERS[theme](p, k, T); return p.c; });
+  const layers = [0, 1, 2].map((k) => { const p = painter(theme.length * 91 + theme.charCodeAt(1) * 7 + k * 131); LAYERS[theme](p, k, T);
+    if (T.tint) { p.g.globalCompositeOperation = 'source-atop'; p.g.globalAlpha = T.tint[1] * (1 - k * 0.12); p.g.fillStyle = T.tint[0]; p.g.fillRect(0, 0, LW, VIEW_H); p.g.globalAlpha = 1; }
+    return p.c; });
   return (ctx, camX, camY, dim = 0) => {
     ctx.drawImage(sc, 0, 0);
     layers.forEach((l, k) => { const o = -Math.round((camX * PAR[k]) % LW), y = Math.round((24 - camY) * PAR[k] * 0.5); for (let x = o; x < VIEW_W; x += LW) ctx.drawImage(l, x, y); });
@@ -134,7 +147,8 @@ export function makeBackdrop(theme) {
 // ------------------------------------------------------------------ tiles
 const isGround = (t) => t === '#' || t === 'I' || t === '>' || t === '<';
 export function paintLevel(world, theme) {
-  const T = THEMES[theme], W = world.cols.length, [c, g] = canvas(W * TILE, ROWS * TILE), r = makeRng(77);
+  const T = THEMES[theme]; theme = T.base ?? theme;
+  const W = world.cols.length, [c, g] = canvas(W * TILE, ROWS * TILE), r = makeRng(77);
   const base = T.t, dk = mix(base, '#0a0420', 0.45), dk2 = mix(base, '#0a0420', 0.68), lt = mix(base, '#ffffff', 0.18), ol = '#0a0618';
   const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   for (let i = 0; i < W; i++) for (let j = 0; j < ROWS; j++) {

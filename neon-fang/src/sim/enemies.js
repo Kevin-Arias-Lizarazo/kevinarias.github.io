@@ -26,7 +26,7 @@ export function makeEnemy(kind, x, y, scale = 1, o = {}) {
   const hp = Math.round(d.hp * scale);
   return {
     id: ++uid, kind, def: d, x: x - d.w / 2, y: y - d.h, w: d.w, h: d.h, vx: 0, vy: 0, face: -1, hp, maxHp: hp, bounded: false,
-    s: 'idle', t: 0, clock: (uid * 37) % 100, stun: 0, dizzy: 0, flash: 0, guard: 30, home: { x: x - d.w / 2, y: y - d.h }, dead: false, ...o,
+    s: 'idle', t: 0, clock: (uid * 37) % 100, stun: 0, dizzy: 0, flash: 0, guard: 30, ward: 0, home: { x: x - d.w / 2, y: y - d.h }, dead: false, ...o,
   };
 }
 

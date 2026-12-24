@@ -1,6 +1,6 @@
 # NEON FANG
 
-Run & gun de pelea en 2D para la Gentleman Game Jam. La Hollow Corp drenó la Chispa creativa de las diez zonas de Fangea; tres luchadores van a recuperarla a golpes.
+Run & gun de pelea en 2D para la Gentleman Game Jam. La Hollow Corp drenó la Chispa creativa de Fangea; tres luchadores van a recuperarla a golpes.
 
 **Para jugar:** abre `dist/neon-fang.html` en el navegador. Es un solo archivo, sin instalación ni conexión.
 
@@ -51,9 +51,9 @@ El nivel 1 empieza con un entrenamiento guiado: 12 lecciones con sus teclas, una
 | | |
 | --- | --- |
 | Luchadores | VOLT (velocidad), RIN (doble salto y portales), BRUTA (fuerza y defensa) |
-| Zonas | Selva, ciudad, cavernas, base, desierto, nieve, fábrica, laboratorio, nave y fortaleza, cada una con su mecánica |
+| Zonas | 20 niveles, cada uno con su mecánica: del 1 al 10 los escenarios base; del 11 al 20 vuelven de noche o en llamas, con meteoritos, emboscadas, viento, avalanchas y más |
 | Enemigos | 12 tipos: terrestres, voladores, a distancia y vehículos |
-| Jefes | 10 luchadores del tamaño de los héroes, con guardia, combos y tres habilidades propias; el último tiene 3 fases |
+| Jefes | 11 luchadores del tamaño de los héroes, con guardia, combos y tres habilidades propias. En la segunda mitad pelean en pareja, con escudo de energía o por relevos; el último tiene 3 fases |
 | Ataques | Golpe, golpe fuerte, bloqueo, técnica (onda o portal a distancia), especial y fatality |
 | Armas que se recogen | Katana, lanza y mazo. Se rompen con el uso |
 | Potenciadores | Salud, energía, velocidad, escudo y vida extra |

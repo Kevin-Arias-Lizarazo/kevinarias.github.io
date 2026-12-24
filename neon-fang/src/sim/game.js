@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, LEVEL_H, clamp, sign, overlap, cx, cy, makeRng } from '
 import { World, hazardState } from './world.js';
 import { LEVELS } from './levels.js';
 import { HEROES, WEAPONS, FURY, furious, makeHero, updateHero, hurtHero, HERO_H } from './hero.js';
-import { makeEnemy, updateEnemy, shieldUp } from './enemies.js';
+import { ENEMIES, makeEnemy, updateEnemy, shieldUp } from './enemies.js';
 import { IMPACT, CINE } from './fatality.js';
 import { Tutorial } from './tutorial.js';
 import { makeBoss, updateBoss, bossPhase, bossHurt } from './bosses.js';
@@ -24,15 +24,16 @@ export class Game {
     this.levelIndex = i; this.level = LEVELS[i];
     this.world = new World(this.level); this.arena = this.level.arena;
     this.foes = []; this.shots = []; this.items = []; this.props = []; this.fxs = []; this.parts = []; this.pops = []; this.spikes = []; this.timers = [];
-    this.boss = null; this.cine = null; this.hitstop = 0; this.shakeT = 0; this.flashT = 0; this.bannerT = 0; this.goT = 0;
+    this.bosses = []; this.queue = []; this.hordes = []; this.cine = null; this.hitstop = 0; this.shakeT = 0; this.flashT = 0; this.bannerT = 0; this.goT = 0;
     this.time = 0; this.levelFat = 0; this.phase = 'intro'; this.phaseT = 0; this.checkpoint = { ...this.level.spawn };
     this.pending = [];
-    const hp = 1 + i * 0.07;
+    const hp = 1 + Math.min(i, 9) * 0.07 + Math.max(0, i - 9) * 0.03;
     for (const e of this.level.ents) {
       if (e.k === 'item') this.items.push({ kind: e.kind, x: e.x, y: e.y, vy: 0, t: 0, static: true });
       else if (e.k === 'crate' || e.k === 'barrel') this.props.push({ k: e.k, x: e.x - 8, y: e.y - 16, w: 16, h: 16, hp: e.k === 'crate' ? 12 : 8, drop: e.drop });
       else if (e.k === 'check') this.props.push({ k: 'check', x: e.x - 6, y: e.y - 34, w: 16, h: 34, on: false });
       else if (e.k === 'tank') this.props.push({ k: 'tank', x: e.x - 13, y: e.y - 46, w: 26, h: 46 });
+      else if (e.k === 'horde') this.hordes.push({ x: e.x, waves: e.waves.map((w) => [...w]), on: false });
       else if (e.k === 'window') this.props.push({ k: 'window', x: e.x - 13, y: e.y - 14, w: 26, h: 30, t: 0 });
       else this.pending.push(e);
     }
@@ -62,6 +63,9 @@ export class Game {
   dust(x, y, n) { for (let i = 0; i < n; i++) this.parts.push({ x: x + this.rand(-6, 6), y: y - 1, vx: this.rand(-1.4, 1.4), vy: this.rand(-1.1, 0), g: -0.01, color: 'dust', life: 10 + this.rand(0, 14), s: 2 }); }
 
   // ------------------------------------------------------------ queries
+  // the rival in charge: anyone still standing first, then a dizzy one
+  get boss() { return this.bosses.find((b) => !b.dead && !b.dizzy) ?? this.bosses.find((b) => !b.dead) ?? this.bosses[0] ?? null; }
+  moreBosses(b) { return this.queue.length > 0 || this.bosses.some((o) => o !== b && !o.dead); }
   living() { return this.heroes.filter((h) => !h.out); }
   nearestHero(e) {
     let best = null, bd = 1e9;
@@ -105,6 +109,12 @@ export class Game {
       if (h && o.kind === 'melee') { h.energy = Math.min(100, h.energy + (h.def.id === 'rin' ? 20 : 10)); this.sfx('hit'); }
       this.fx({ k: 'spark', x: cx(e), y: cy(e), color: '#ffffff', life: 8 }); return false; }
     const x = clamp(cx(h ?? e) + (o.dir ?? 1) * 18, e.x, e.x + e.w), y = clamp(o.y ?? cy(h ?? e) - 2, e.y + 4, e.y + e.h - 4);
+    if (e.ward > 0) { // energy shield: heavy hits and specials crack it twice as fast
+      e.ward -= o.dmg * (o.heavy || o.kind === 'special' ? 2 : 1) * (o.smash ? 1.5 : 1); this.fx({ k: 'spark', x, y, color: '#7fe8ff', life: 9, big: o.heavy }); this.sfx('block'); if (o.kind === 'melee') this.stop(2);
+      if (h) h.energy = Math.min(100, h.energy + 3);
+      if (e.ward <= 0) { e.ward = 0; e.wardT = 0; this.sfx('break'); this.shake(8); this.burst(cx(e), cy(e), '#7fe8ff', 26, 4); this.popup(cx(e), e.y - 8, 'ESCUDO ROTO', '#7fe8ff', true); if (e.isBoss) e.next(); e.stun = 60; }
+      return true;
+    }
     if (!e.isBoss && shieldUp(e) && (o.dir ?? 1) === -e.face && o.kind !== 'special') {
       e.guard -= (o.heavy ? 30 : 6) * (o.smash ?? 1); e.vx = (o.dir ?? 1) * 1.2;
       this.fx({ k: 'spark', x, y, color: '#7fe8ff', life: 8 });
@@ -147,6 +157,9 @@ export class Game {
   }
 
   finishBoss(b) {
+    if (this.moreBosses(b)) { // one down, the fight goes on
+      b.hp = 1; b.next(); b.stun = 0; b.vx = 0; b.dizzy = 220; this.stop(12); this.flash('#ffffff', 6); this.shake(10); this.sfx('dizzy'); return;
+    }
     b.hp = 1; b.dizzy = 300; b.next(); b.stun = 0; b.vx = 0;
     for (const s of this.shots) if (!s.friendly) s.life = 0;
     for (const e of this.foes) if (e !== b && !e.dead) this.killFoe(e);
@@ -159,7 +172,8 @@ export class Game {
     e.dead = true;
     if (h) h.score += e.def.score * (h.combo > 9 ? 2 : 1);
     this.popup(cx(e), e.y - 8, '+' + e.def.score, '#ffe14d');
-    if (e.isBoss) {
+    if (e.isBoss && this.moreBosses(e)) this.bossDown(e);
+    else if (e.isBoss) {
       for (let i = 0; i < 14; i++) this.later(i * 7, () => { this.explode(cx(e) + this.rand(-34, 34), cy(e) + this.rand(-28, 28), 0, 0, true); this.shake(8); });
       this.flash('#ffffff', 20); this.stop(20); this.world.lock = null;
       this.phase = 'clear'; this.phaseT = 0; this.tally();
@@ -167,13 +181,14 @@ export class Game {
     } else {
       this.explode(cx(e), cy(e), 0, 0, true);
       if (e.def.human && !e.fatal) this.fx({ k: 'corpse', x: cx(e), y: e.y + e.h, vx: (h ? sign(cx(e) - cx(h)) : 1) * 2.2, vy: -3.6, foe: e, life: 40 });
+      if (this.level.spores && e.def.human && !e.fatal && this.foes.filter((f) => f.kind === 'hopper' && !f.dead).length < 4) this.addFoe('hopper', cx(e), e.y + e.h, { vy: -4, ward: 0, hp: 12 });
       if (this.rng() < 0.09) this.items.push({ kind: this.rng() < 0.5 ? 'energy' : 'heart', x: cx(e), y: e.y, vy: -3, t: 0 });
     }
   }
 
   // dizzy rivals, or anyone nearly beaten: under 20 health, or under 8% for a boss in its last phase
   executable(e) {
-    if (e.dead || e.ghost || e.intro > 0 || e.morph > 0) return false;
+    if (e.dead || e.ghost || e.intro > 0 || e.morph > 0 || e.ward > 0) return false;
     if (e.dizzy > 0) return true;
     return e.isBoss ? e.phase === (e.def.phases ?? 1) && e.hp <= e.maxHp * 0.08 : e.hp < 20 && e.hp < e.maxHp;
   }
@@ -262,7 +277,8 @@ export class Game {
     this.updateShots(); this.updateSpikes(); this.updateItems(); this.updateFx();
     this.props = this.props.filter((p) => !p.gone);
 
-    if (!this.boss && this.phase === 'play' && this.living().some((h) => cx(h) > this.arena.x0 + 60)) this.startBoss();
+    if (this.phase === 'play') { this.updateHordes(); this.updateStage(); }
+    if (!this.bosses.length && this.phase === 'play' && this.living().some((h) => cx(h) > this.arena.x0 + 60)) this.startBoss();
     if (this.phase === 'clear' && this.phaseT > 330) {
       if (this.levelIndex >= LEVELS.length - 1) { this.won = true; this.on('victory'); } else this.load(this.levelIndex + 1);
     }
@@ -270,8 +286,9 @@ export class Game {
 
   // fighters do not stand inside each other
   pushBodies() {
-    const b = this.boss; if (!b || b.dead || b.ghost || b.intro > 0 || !b.onGround) return;
-    for (const h of this.living()) {
+    const [p, q] = this.bosses.filter((b) => !b.dead && b.onGround && !b.ghost); // partners keep their distance too
+    if (p && q && Math.abs(cx(p) - cx(q)) < 30) { const d = (sign(cx(q) - cx(p)) || 1) * 0.9, lo = this.arena.x0 + 2, hi = this.arena.x1 - 2; q.x = clamp(q.x + d, lo, hi - q.w); p.x = clamp(p.x - d, lo, hi - p.w); }
+    for (const b of this.bosses) if (!b.dead && !b.ghost && !(b.intro > 0) && b.onGround) for (const h of this.living()) {
       if (!h.onGround || h.st === 'dead' || h.st === 'special' || !overlap(h, b)) continue;
       const x = h.x + (sign(cx(h) - cx(b)) || 1) * 1.6;
       if (x > this.arena.x0 && x + h.w < this.arena.x1 && !this.world.boxSolid({ x, y: h.y, w: h.w, h: h.h - 1 })) h.x = x;
@@ -282,10 +299,47 @@ export class Game {
     this.foes = this.foes.filter((e) => cx(e) > this.arena.x0); this.pending = [];
     this.world.lock = { x0: this.arena.x0, x1: this.arena.x1 };
     for (const h of this.living()) h.x = Math.max(h.x, this.arena.x0 + 2);
-    this.boss = makeBoss(this.level.boss, this); this.foes.push(this.boss);
+    const kinds = [].concat(this.level.boss), many = kinds.length > 1, late = this.levelIndex > 9 && this.level.boss !== 'devorador' ? 1.15 : 1;
+    this.queue = this.level.relay ? kinds.slice(1) : []; this.hordes = [];
+    (this.level.relay ? kinds.slice(0, 1) : kinds).forEach((k, i) => this.addBoss(k, { dx: i ? -52 : 0, hp: (many ? 0.62 : 1) * late, ward: this.level.ward }));
     this.checkpoint = { x: this.arena.x0 + 40, y: this.arena.floor };
-    this.on('music', this.levelIndex === 9 ? 'final' : 'boss'); this.on('boss', this.level.boss); this.sfx('warning');
+    this.on('music', this.level.boss === 'devorador' ? 'final' : 'boss'); this.on('boss', this.level.boss); this.sfx('warning');
   }
+
+  addBoss(kind, o) { const b = makeBoss(kind, this, o); this.bosses.push(b); this.foes.push(b); return b; }
+  // a partner falls: the survivor gets angry, or the next one in line steps in
+  bossDown(e) {
+    this.explode(cx(e), cy(e), 0, 0, true); this.shake(10); for (const h of this.living()) h.hp = Math.min(h.maxHp, h.hp + 20);
+    if (this.queue.length) { const next = this.queue.shift(); this.later(70, () => { this.addBoss(next, { hp: 0.7 }); this.sfx('warning'); }); return; }
+    for (const b of this.bosses) if (b !== e && !b.dead) { b.boost = 1.4; b.rage = true; this.banner('¡' + b.def.name + ' SE ENFURECE!', 'AHORA PELEA MAS RAPIDO'); this.sfx('roar'); }
+  }
+
+  // closed rooms: walls go up, waves come from both sides
+  updateHordes() {
+    const w = this.world, q = this.hordes[0]; if (!q || this.tut) return;
+    if (!q.on) { if (!this.living().some((h) => cx(h) > q.x)) return; if (this.living().every((h) => cx(h) > q.x + 184)) { this.hordes.shift(); return; } q.on = true; q.wait = 40; w.lock = { x0: q.x - 200, x1: q.x + 184 }; for (const h of this.living()) h.x = clamp(h.x, w.lock.x0 + 2, w.lock.x1 - h.w - 2); this.banner('¡EMBOSCADA!', 'VENCE A TODOS PARA ABRIR EL PASO'); this.sfx('warning'); q.foes = []; return; }
+    if (q.foes.some((e) => !e.dead) || --q.wait > 0) return;
+    if (q.waves.length) { q.foes = q.waves.shift().map((k, i) => { const e = this.addFoe(k, i % 2 ? w.lock.x0 + 18 + i * 8 : w.lock.x1 - 18 - i * 8, 12 * 16, { ...this.wardFor(k), bounded: true }); this.fx({ k: 'spawn', x: cx(e), y: 12 * 16, color: '#ff4a6a', life: 26 }); e.stun = 26; return e; }); q.wait = 30; this.sfx('spawn'); return; }
+    w.lock = null; this.hordes.shift(); this.banner('PASO ABIERTO', 'SIGUE HACIA LA DERECHA'); this.sfx('checkpoint'); this.items.push({ kind: 'heart', x: q.x, y: 150, vy: -2, t: 0 });
+  }
+
+  // hazards that belong to the whole stage
+  updateStage() {
+    const L = this.level, w = this.world, H = this.living().filter((h) => h.st !== 'dead'); if (!H.length || (this.bosses.length && !L.wind)) return;
+    const h = H[Math.floor(this.time / 60) % H.length], top = this.cam.y - 8;
+    if (L.meteors && this.time % L.meteors === 0) {
+      const x = cx(h) + this.rand(-50, 90), y = w.floorBelow(x, h.y - 20);
+      if (y !== null) { this.fx({ k: 'mark', x, y, color: '#ff5a3a', life: 48 }); this.later(26, () => { if (this.phase === 'play' && !this.bosses.length) this.shot({ x, y: top, vx: 0, vy: 3.4, grav: 0.16, kind: 'meteor', dmg: 13, r: 6, life: 90, blast: 20, ghost: false }); }); }
+    }
+    if (L.avalanche && this.time % L.avalanche === 0) {
+      const x = this.cam.x + VIEW_W + 30, y = w.floorBelow(x, 60); if (y !== null && x < this.arena.x0) { this.shot({ x, y: y - 13, vx: -2.7, vy: 0, kind: 'snowball', dmg: 14, r: 12, life: 260, heavy: true, hp: 1 }); this.sfx('roar'); this.shake(3); }
+    }
+    if (L.wind) { // gusts change side; crouching or guarding holds the ground
+      this.gust = Math.sin(this.time * 0.009) * L.wind * (this.bosses.length ? 0.5 : 1);
+      for (const q of H) if (q.h === HERO_H && q.st !== 'block' && q.st !== 'atk') { const x = q.x + this.gust, lo = w.lock?.x0 ?? 0, hi = w.lock?.x1 ?? w.width; if (x > lo && x + q.w < hi && !w.boxSolid({ x, y: q.y, w: q.w, h: q.h - 1 })) q.x = x; }
+    }
+  }
+  wardFor(kind) { return this.level.elite && ENEMIES[kind].human && this.rng() < this.level.elite ? { ward: 18 } : {}; }
 
   tally() {
     const secs = Math.floor(this.time / 60), tb = Math.max(0, 180 - secs) * 20, hb = this.living().reduce((a, h) => a + Math.round((h.hp / h.maxHp) * 1000), 0), fb = this.levelFat * 500;
@@ -343,7 +397,7 @@ export class Game {
   spawnNear() {
     this.pending = this.pending.filter((e) => {
       if (e.x > this.cam.x + VIEW_W + 40) return true;
-      this.addFoe(e.k, e.x, e.up ? e.y + 16 : e.y, e.up ? { up: true } : {}); return false;
+      this.addFoe(e.k, e.x, e.up ? e.y + 16 : e.y, { ...(e.up ? { up: true } : {}), ...this.wardFor(e.k) }); return false;
     });
   }
 
